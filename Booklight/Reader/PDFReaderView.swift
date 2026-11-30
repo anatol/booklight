@@ -531,12 +531,15 @@ struct PDFReaderRepresentable: UIViewRepresentable {
             for i in 0..<sampleCount {
                 let index = i * count / sampleCount
                 guard let page = document.page(at: index), page.rotation == 0 else { continue }
-                let box = page.bounds(for: .mediaBox)
+                // Measure within the crop box, which is what PDFKit shows: print
+                // PDFs often have a larger media box with bleed, crop marks and
+                // slug text outside it.
+                let box = page.bounds(for: .cropBox)
                 guard box.width > 0,
                     let text = page.selection(for: box),
                     !(text.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 else { continue }
-                let textBounds = text.bounds(for: page)
+                let textBounds = text.bounds(for: page).intersection(box)
                 guard !textBounds.isEmpty else { continue }
                 minLeft = min(minLeft, (textBounds.minX - box.minX) / box.width)
                 minRight = min(minRight, (box.maxX - textBounds.maxX) / box.width)
@@ -553,7 +556,9 @@ struct PDFReaderRepresentable: UIViewRepresentable {
 
             for index in 0..<count {
                 guard let page = document.page(at: index), page.rotation == 0 else { continue }
-                let box = page.bounds(for: .mediaBox)
+                // Narrow the existing crop box rather than rebuilding it from the
+                // media box, which would bring back what the PDF itself crops away.
+                let box = page.bounds(for: .cropBox)
                 page.setBounds(
                     CGRect(
                         x: box.minX + box.width * left, y: box.minY,

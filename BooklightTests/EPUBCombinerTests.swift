@@ -28,6 +28,22 @@ final class EPUBCombinerTests: XCTestCase {
         XCTAssertTrue(result.contains(##"href="#local""##), result)
     }
 
+    func testChapterDecodingFallsBackFromUTF8() {
+        XCTAssertEqual(EPUBCombiner.decodeChapter(Data("<p>déjà</p>".utf8)), "<p>déjà</p>")
+
+        // Declared Latin-1.
+        let declared = #"<?xml version="1.0" encoding="ISO-8859-1"?><p>Café</p>"#.data(using: .isoLatin1)!
+        XCTAssertTrue(EPUBCombiner.decodeChapter(declared).hasSuffix("<p>Café</p>"))
+
+        // Undeclared Windows-1252, including its curly quotes (0x93/0x94).
+        let undeclared = Data([0x3C, 0x70, 0x3E, 0x93, 0x63, 0x61, 0x66, 0xE9, 0x94, 0x3C, 0x2F, 0x70, 0x3E])
+        XCTAssertEqual(EPUBCombiner.decodeChapter(undeclared), "<p>“café”</p>")
+
+        // UTF-16 with a byte order mark.
+        let utf16 = "<p>Ωmega</p>".data(using: .utf16)!
+        XCTAssertEqual(EPUBCombiner.decodeChapter(utf16), "<p>Ωmega</p>")
+    }
+
     func testPathComponentsAreEncodedForURLReferences() {
         XCTAssertEqual(EPUBCombiner.encodePathComponent("ch 2#3?.xhtml"), "ch%202%233%3F.xhtml")
         XCTAssertEqual(EPUBCombiner.encodePathComponent("100%.xhtml"), "100%25.xhtml")

@@ -91,6 +91,34 @@ final class EPUBParsingTests: XCTestCase {
         XCTAssertTrue(combined.contains("OEBPS/text/../css/book.css"))
     }
 
+    func testChapterThatIsNotUTF8IsKept() throws {
+        let root = try extractedFixture { zip in
+            zip.add(
+                "OEBPS/content.opf",
+                """
+                <?xml version="1.0"?>
+                <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+                  <metadata/>
+                  <manifest>
+                    <item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+                    <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>
+                  </manifest>
+                  <spine><itemref idref="a"/><itemref idref="b"/></spine>
+                </package>
+                """)
+            zip.add("OEBPS/a.xhtml", self.chapter("A"))
+            let latin1 = self.chapter("B", extra: "<p>Café crème</p>")
+                .replacingOccurrences(of: "encoding=\"utf-8\"", with: "encoding=\"iso-8859-1\"")
+            zip.add("OEBPS/b.xhtml", data: latin1.data(using: .isoLatin1)!)
+        }
+
+        let document = try EPUBPreparation.parseExtractedBook(at: root, fallbackTitle: "x")
+        let combined = try String(contentsOf: document.combinedHTMLURL, encoding: .utf8)
+
+        XCTAssertTrue(combined.contains("Text of A."))
+        XCTAssertTrue(combined.contains("Café crème"), combined)
+    }
+
     func testEPUB2WithNCX() throws {
         let root = try extractedFixture { zip in
             zip.add(

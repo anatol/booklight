@@ -144,7 +144,7 @@ enum EPUBCombiner {
     /// (or how chapters are combined) regenerates the combined document for
     /// already-extracted books. Rebuilding from the cached chapters is cheap —
     /// no re-unzip required.
-    static let combinedFileName = "_combined-v10.html"
+    static let combinedFileName = "_combined-v11.html"
 
     /// Builds (or returns cached) combined HTML from all spine items.
     /// - Returns: URL of the `combinedFileName` file in the extraction directory.
@@ -169,9 +169,10 @@ enum EPUBCombiner {
         if !rootPath.hasSuffix("/") { rootPath += "/" }
 
         for item in spine {
-            guard let rawContent = try? String(contentsOf: item.url, encoding: .utf8) else {
+            guard let data = try? Data(contentsOf: item.url) else {
                 continue
             }
+            let rawContent = decodeChapter(data)
 
             // Compute the chapter's directory relative to the extraction root,
             // so we can prefix relative resource paths (images, CSS, etc.).
@@ -394,6 +395,39 @@ enum EPUBCombiner {
     }
 
     // MARK: - HTML Parsing Helpers
+
+    /// Decodes a chapter's bytes. EPUB requires UTF-8 or UTF-16, but older books
+    /// also ship chapters in Latin-1 or Windows-1252, which used to be dropped
+    /// from the combined document without a trace. Tries UTF-8, then UTF-16 with
+    /// a byte order mark, then the encoding the chapter declares, then
+    /// Windows-1252, and finally lossy UTF-8, so a chapter is never lost.
+    static func decodeChapter(_ data: Data) -> String {
+        if let text = String(data: data, encoding: .utf8) {
+            return text
+        }
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]),
+            let text = String(data: data, encoding: .utf16)
+        {
+            return text
+        }
+        if let declared = declaredEncoding(in: data), let text = String(data: data, encoding: declared) {
+            return text
+        }
+        return String(data: data, encoding: .windowsCP1252) ?? String(decoding: data, as: UTF8.self)
+    }
+
+    /// The encoding named by an XML declaration (`<?xml … encoding="iso-8859-1"?>`)
+    /// or an HTML `charset`, looked for at the start of the file.
+    private static func declaredEncoding(in data: Data) -> String.Encoding? {
+        // The declaration itself is ASCII, so a lossy decode is enough to find it.
+        let head = String(decoding: data.prefix(1024), as: UTF8.self)
+        guard let match = head.firstMatch(of: #/(?i)(?:encoding|charset)\s*=\s*["']?([A-Za-z0-9._:-]+)/#) else {
+            return nil
+        }
+        let encoding = CFStringConvertIANACharSetNameToEncoding(String(match.1) as CFString)
+        guard encoding != kCFStringEncodingInvalidId else { return nil }
+        return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
+    }
 
     /// Percent-encodes one path component for use in a URL reference, so names
     /// with spaces, `#`, `?` or `%` still point at the right file.

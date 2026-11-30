@@ -25,6 +25,19 @@ struct EPUBDocument: Sendable {
 }
 
 enum EPUBPreparation {
+    /// Prepares the book off the main thread, one preparation per book at a time.
+    /// Opening a book again while it is still being extracted (or in a second
+    /// window) would otherwise delete the folder under the first run, and a
+    /// combined document built from half-extracted chapters would then be
+    /// cached for good.
+    private static let preparationQueue = KeyedSerialQueue()
+
+    static func prepare(for book: Book, sourceURL: URL) async throws -> EPUBDocument {
+        try await preparationQueue.run(key: book.id) {
+            try prepareDocument(for: book, sourceURL: sourceURL)
+        }
+    }
+
     /// Prepares an EPUB document for reading by extracting it to the cache directory.
     /// Uses NSFileCoordinator to ensure the source file is accessible — this is required
     /// on iOS when reading files from user-selected directories backed by file providers
@@ -127,6 +140,27 @@ enum EPUBPreparation {
             tableOfContents: tableOfContents,
             combinedHTMLURL: combinedURL
         )
+    }
+}
+
+/// Runs work off the calling actor so that runs with the same key never
+/// overlap: each waits for the previous run with its key to finish, whether
+/// that succeeded or not. Runs with different keys proceed in parallel.
+actor KeyedSerialQueue {
+    private var tails: [String: Task<Void, Never>] = [:]
+
+    func run<Value: Sendable>(key: String, _ work: @escaping @Sendable () throws -> Value) async throws -> Value {
+        let previous = tails[key]
+        let task = Task.detached(priority: .userInitiated) {
+            await previous?.value
+            return try work()
+        }
+        let tail = Task { _ = await task.result }
+        tails[key] = tail
+        defer {
+            if tails[key] == tail { tails[key] = nil }
+        }
+        return try await task.value
     }
 }
 

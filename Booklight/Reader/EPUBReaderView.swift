@@ -356,9 +356,7 @@ struct EPUBBookView: View {
         loadError = nil
 
         do {
-            let prepared = try await Task.detached(priority: .userInitiated) {
-                try EPUBPreparation.prepareDocument(for: book, sourceURL: bookURL)
-            }.value
+            let prepared = try await EPUBPreparation.prepare(for: book, sourceURL: bookURL)
 
             await MainActor.run {
                 document = prepared

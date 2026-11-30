@@ -31,6 +31,50 @@ enum TestSupport {
     }
 }
 
+/// Writes small EPUB files for tests.
+enum EPUBFixture {
+    static let container = """
+        <?xml version="1.0"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+        </container>
+        """
+
+    /// An EPUB 3 book whose chapter `i` contains "Marker i end", with `metadata`
+    /// as the content of the package's `<metadata>` element.
+    static func write(
+        to url: URL, chapters: Int, paragraphsPerChapter: Int = 1, metadata: String = "<dc:title>Fixture</dc:title>"
+    ) throws {
+        var zip = ZipBuilder()
+        zip.add("mimetype", "application/epub+zip")
+        zip.add("META-INF/container.xml", container, deflate: true)
+        let manifest = (0..<chapters).map { #"<item id="c\#($0)" href="text/c\#($0).xhtml" media-type="application/xhtml+xml"/>"# }
+        let spine = (0..<chapters).map { #"<itemref idref="c\#($0)"/>"# }
+        zip.add(
+            "OEBPS/content.opf",
+            """
+            <?xml version="1.0"?>
+            <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="3.0">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\(metadata)</metadata>
+              <manifest>\(manifest.joined())</manifest>
+              <spine>\(spine.joined())</spine>
+            </package>
+            """, deflate: true)
+        for index in 0..<chapters {
+            let filler = String(repeating: "<p>Some text of a paragraph that fills the chapter.</p>", count: paragraphsPerChapter)
+            zip.add(
+                "OEBPS/text/c\(index).xhtml",
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <html xmlns="http://www.w3.org/1999/xhtml"><head><title>\(index)</title></head>
+                <body><h1>Chapter \(index)</h1>\(filler)<p>Marker \(index) end</p></body></html>
+                """, deflate: true)
+        }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try zip.build().write(to: url)
+    }
+}
+
 /// Builds ZIP archives in memory, with stored or deflated entries.
 struct ZipBuilder {
     struct File {

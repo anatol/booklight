@@ -316,10 +316,11 @@ final class LibraryModel {
             return
         }
 
-        // Stamp the open right away (before any reading position is saved) so
-        // the copy below can't race with, and overwrite, newer positions.
+        // Stamp the open right away, before any reading position is saved. Only
+        // `lastOpenedAt` changes: opening a book isn't reading it, and a newer
+        // `updatedAt` would let this device's position beat newer progress from
+        // another device that hasn't synced here yet.
         var state = book(withID: incomingBook.id)?.progressState ?? incomingBook.progressState ?? .initial(bookID: incomingBook.id)
-        state.updatedAt = .now
         state.lastOpenedAt = .now
         record(state)
 
@@ -378,14 +379,14 @@ final class LibraryModel {
     // MARK: - Progress
 
     func savePDFPosition(for book: Book, pageIndex: Int, pageCount: Int, pageOffsetY: Double = 0) {
-        record(.pdf(bookID: book.id, pageIndex: pageIndex, pageCount: pageCount, pageOffsetY: pageOffsetY, lastOpenedAt: .now))
+        recordPosition(.pdf(bookID: book.id, pageIndex: pageIndex, pageCount: pageCount, pageOffsetY: pageOffsetY, lastOpenedAt: .now))
     }
 
     func saveEPUBPosition(
         for book: Book, chapterIndex: Int, chapterPath: String, chapterProgress: Double, chapterOffsetY: Double = 0,
         overallProgress: Double
     ) {
-        record(
+        recordPosition(
             .epub(
                 bookID: book.id,
                 chapterIndex: chapterIndex,
@@ -433,6 +434,18 @@ final class LibraryModel {
         } catch {
             backgroundProblem = "Couldn’t save reading progress: \(error.localizedDescription)"
         }
+    }
+
+    /// Records a position a reader reported. Reporting the position the book is
+    /// already at, as the readers do right after restoring it on open, only
+    /// refreshes `lastOpenedAt`, for the same reason as in `markOpened`.
+    private func recordPosition(_ reported: BookProgressState) {
+        guard var current = book(withID: reported.bookID)?.progressState, current.hasSamePosition(as: reported) else {
+            record(reported)
+            return
+        }
+        current.lastOpenedAt = reported.lastOpenedAt
+        record(current)
     }
 
     /// Updates the in-memory book immediately and queues the debounced write.

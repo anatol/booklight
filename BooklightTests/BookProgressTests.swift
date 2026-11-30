@@ -118,6 +118,28 @@ final class BookProgressTests: XCTestCase {
         XCTAssertEqual(merged.updatedAt, newDate)
     }
 
+    func testSamePositionToleratesRestoreJitterOnly() {
+        let pdf = BookProgressState.pdf(bookID: "b", pageIndex: 4, pageCount: 10, pageOffsetY: 0.30, lastOpenedAt: oldDate)
+        XCTAssertTrue(pdf.hasSamePosition(as: .pdf(bookID: "b", pageIndex: 4, pageCount: 10, pageOffsetY: 0.302, lastOpenedAt: newDate)))
+        XCTAssertFalse(pdf.hasSamePosition(as: .pdf(bookID: "b", pageIndex: 4, pageCount: 10, pageOffsetY: 0.35, lastOpenedAt: newDate)))
+        XCTAssertFalse(pdf.hasSamePosition(as: .pdf(bookID: "b", pageIndex: 5, pageCount: 10, pageOffsetY: 0.30, lastOpenedAt: newDate)))
+
+        let epub = BookProgressState.epub(
+            bookID: "e", chapterIndex: 2, chapterPath: "c", chapterProgress: 0.5, overallProgress: 0.4, lastOpenedAt: oldDate)
+        XCTAssertTrue(
+            epub.hasSamePosition(
+                as: .epub(bookID: "e", chapterIndex: 2, chapterPath: "c", chapterProgress: 0.5005, overallProgress: 0.4, lastOpenedAt: newDate)))
+        XCTAssertFalse(
+            epub.hasSamePosition(
+                as: .epub(bookID: "e", chapterIndex: 2, chapterPath: "c", chapterProgress: 0.53, overallProgress: 0.4, lastOpenedAt: newDate)))
+        XCTAssertFalse(
+            epub.hasSamePosition(
+                as: .epub(bookID: "e", chapterIndex: 3, chapterPath: "d", chapterProgress: 0.5, overallProgress: 0.6, lastOpenedAt: newDate)))
+
+        // A record without a position has nothing to compare with.
+        XCTAssertFalse(BookProgressState.initial(bookID: "b").hasSamePosition(as: pdf))
+    }
+
     func testCanonicalProgressStateFileNameFilter() {
         let validLower = String(repeating: "a", count: 64) + ".json"
         let validUpper = String(repeating: "B", count: 64) + ".json"

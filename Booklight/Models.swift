@@ -248,6 +248,19 @@ struct PDFReadingPosition: Hashable, Sendable {
 }
 
 extension BookProgressState {
+    /// Whether `other` points at practically the same place in the book, so that
+    /// reporting it again isn't a change of reading position. Thresholds match
+    /// the jitter of restoring a saved position: a fraction of a line.
+    func hasSamePosition(as other: BookProgressState) -> Bool {
+        if let page = pdfPageIndex, let otherPage = other.pdfPageIndex {
+            return page == otherPage && abs((pdfPageOffsetY ?? 0) - (other.pdfPageOffsetY ?? 0)) < 0.005
+        }
+        if let chapter = epubChapterIndex, let otherChapter = other.epubChapterIndex {
+            return chapter == otherChapter && abs((epubChapterProgress ?? 0) - (other.epubChapterProgress ?? 0)) < 0.002
+        }
+        return false
+    }
+
     /// A fresh record for a book that was just opened (or reset) with no position yet.
     static func initial(bookID: String, at date: Date = .now) -> BookProgressState {
         BookProgressState(

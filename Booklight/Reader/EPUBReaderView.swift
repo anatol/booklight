@@ -835,8 +835,16 @@ private struct EPUBWebView: UIViewRepresentable {
         let holdUntil = 0;
         window.holdRestore = (target) => { holdTarget = target; holdUntil = Date.now() + 5000; };
         window.clearHold = () => { holdTarget = null; };
+        // While held, the restored position *is* the reading position. Layout
+        // passes before the view settles (a provisional window size, images
+        // loading) must neither replace it nor be reported in its place: when a
+        // restore near the top was clamped at a provisional size, the center of
+        // that transient view used to be re-applied on the next resize, and
+        // reopening drifted a paragraph or so.
+        const heldTarget = () => (holdTarget && Date.now() < holdUntil) ? holdTarget : null;
         document.addEventListener('load', () => {
-          if (holdTarget && Date.now() < holdUntil) window.restoreCenterProgress(holdTarget);
+          const held = heldTarget();
+          if (held) window.restoreCenterProgress(held);
         }, true);
         ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((type) => {
           window.addEventListener(type, window.clearHold, { passive: true, capture: true });
@@ -849,7 +857,10 @@ private struct EPUBWebView: UIViewRepresentable {
           const maxScroll = Math.max(root.scrollHeight - window.innerHeight, 1);
           const overallProgress = Math.max(0, Math.min(1, window.scrollY / maxScroll));
 
-          if (!resizeState.isResizing) {
+          const held = heldTarget();
+          if (held) {
+              window.currentCenterProgress = held;
+          } else if (!resizeState.isResizing) {
               window.currentCenterProgress = window.computeCenterProgress();
           }
 
@@ -865,7 +876,7 @@ private struct EPUBWebView: UIViewRepresentable {
 
         let scrollTimeout = null;
         window.addEventListener('scroll', () => {
-          if (!resizeState.isResizing) {
+          if (!resizeState.isResizing && !heldTarget()) {
               window.currentCenterProgress = window.computeCenterProgress();
           }
           if (scrollTimeout) return;
@@ -877,8 +888,9 @@ private struct EPUBWebView: UIViewRepresentable {
 
         window.addEventListener('resize', () => {
           resizeState.isResizing = true;
-          if (window.currentCenterProgress) {
-            window.restoreCenterProgress(window.currentCenterProgress);
+          const target = heldTarget() || window.currentCenterProgress;
+          if (target) {
+            window.restoreCenterProgress(target);
           }
           clearTimeout(resizeState.resizeTimeout);
           resizeState.resizeTimeout = setTimeout(() => {

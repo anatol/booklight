@@ -109,12 +109,14 @@ enum LibrarySearch {
         return scores
     }
 
-    /// Lowercased, diacritic-free, with runs of non-alphanumerics collapsed to one space.
+    /// Lowercased, diacritic-free, with runs of anything but letters, marks and
+    /// digits collapsed to one space. The classes are Unicode-wide so titles in
+    /// Cyrillic, Greek, CJK, … keep their text instead of normalizing to "".
     static func normalized(_ value: String) -> String {
         value
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
             .lowercased()
-            .replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[^\p{L}\p{M}\p{N}]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

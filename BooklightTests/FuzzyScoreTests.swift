@@ -10,6 +10,32 @@ final class FuzzyScoreTests: XCTestCase {
         XCTAssertEqual(LibrarySearch.normalized("  Café—Déjà Vu!! "), "cafe deja vu")
     }
 
+    func testNormalizationKeepsLettersOfEveryScript() {
+        // "й" folds to "и" like any other diacritic.
+        XCTAssertEqual(LibrarySearch.normalized("Война и мир"), "воина и мир")
+        XCTAssertEqual(LibrarySearch.normalized("Οδύσσεια!"), "οδυσσεια")
+        XCTAssertEqual(LibrarySearch.normalized("三体 (2008)"), "三体 2008")
+    }
+
+    func testNonLatinTitlesMatch() {
+        XCTAssertNotNil(score("мир", "Война и мир"))
+        XCTAssertNotNil(score("Война", "Война и мир"))
+        XCTAssertNotNil(score("三", "三体"))
+        XCTAssertNil(score("толстой", "Война и мир"))
+    }
+
+    /// A query in another script used to normalize to "" and match every book.
+    func testNonLatinQueryFiltersTheLibrary() {
+        func book(_ title: String) -> Book {
+            Book(
+                id: title, title: title, fileURL: URL(fileURLWithPath: "/tmp/\(title).epub"), format: .epub, fileSize: 1,
+                addedAt: .distantPast, modifiedAt: .distantPast, progressState: nil)
+        }
+        let sections = LibrarySearch.sections(of: [book("Война и мир"), book("Anna Karenina")], query: "война", sort: .title)
+
+        XCTAssertEqual(sections.other.map(\.title), ["Война и мир"])
+    }
+
     func testEmptyQueryMatchesEverythingAndNothingMatchesEmptyCandidates() {
         XCTAssertEqual(LibrarySearch.fuzzyScore(query: "", searchKey: "anything"), 0)
         XCTAssertEqual(LibrarySearch.fuzzyScore(query: "", searchKey: ""), 0)

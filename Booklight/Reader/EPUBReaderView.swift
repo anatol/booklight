@@ -26,6 +26,8 @@ final class EPUBScrollProxy: ReaderEngine {
     /// The text that was last searched, used to detect whether a new search
     /// is needed or we can just navigate between existing results.
     var lastSearchText: String = ""
+    /// Identifies the latest search or clear, so a late result can be dropped.
+    @ObservationIgnored private var searchGeneration = 0
 
     private static let minFontSize = 50
     private static let maxFontSize = 200
@@ -79,6 +81,8 @@ final class EPUBScrollProxy: ReaderEngine {
 
         lastSearchText = text
         isSearchInProgress = true
+        searchGeneration += 1
+        let generation = searchGeneration
 
         // Pass the query as an argument rather than splicing it into the script,
         // so quotes, backslashes and newlines can't break (or inject) JavaScript.
@@ -89,7 +93,9 @@ final class EPUBScrollProxy: ReaderEngine {
                 arguments: ["query": text],
                 contentWorld: .page
             )
-            guard let self, self.lastSearchText == text else { return }
+            // Ignore a search that was superseded, or cleared while the page was
+            // still collecting matches: its highlights are already gone.
+            guard let self, self.searchGeneration == generation else { return }
             self.isSearchInProgress = false
             let count = (result as? [String: Any])?["count"] as? Int ?? 0
             self.searchMatchCount = count
@@ -114,6 +120,7 @@ final class EPUBScrollProxy: ReaderEngine {
     /// Clears all search highlights from the DOM and resets search state.
     /// Does NOT clear `lastSearchText` so it persists for the next search open.
     func clearSearch() {
+        searchGeneration += 1
         isSearchInProgress = false
         searchMatchCount = 0
         searchCurrentIndex = 0

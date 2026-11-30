@@ -86,7 +86,8 @@ final class EPUBParsingTests: XCTestCase {
         let combined = try String(contentsOf: document.combinedHTMLURL, encoding: .utf8)
         XCTAssertTrue(combined.contains("Text of Chapter One."))
         XCTAssertTrue(combined.contains("Text of Chapter Two."))
-        XCTAssertTrue(combined.contains("data-chapter-path=\"OEBPS/text/ch 2.xhtml\""))
+        // A URL reference, so the space is percent-encoded.
+        XCTAssertTrue(combined.contains("data-chapter-path=\"OEBPS/text/ch%202.xhtml\""), combined)
         XCTAssertTrue(combined.contains("OEBPS/text/../css/book.css"))
     }
 

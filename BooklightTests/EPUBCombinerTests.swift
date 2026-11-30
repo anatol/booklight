@@ -28,6 +28,12 @@ final class EPUBCombinerTests: XCTestCase {
         XCTAssertTrue(result.contains(##"href="#local""##), result)
     }
 
+    func testPathComponentsAreEncodedForURLReferences() {
+        XCTAssertEqual(EPUBCombiner.encodePathComponent("ch 2#3?.xhtml"), "ch%202%233%3F.xhtml")
+        XCTAssertEqual(EPUBCombiner.encodePathComponent("100%.xhtml"), "100%25.xhtml")
+        XCTAssertEqual(EPUBCombiner.encodePathComponent("chapter-1_a.xhtml"), "chapter-1_a.xhtml")
+    }
+
     func testRewriteIsANoOpForChaptersAtTheRoot() {
         let html = #"<img src="a.png">"#
         XCTAssertEqual(EPUBCombiner.rewriteResourcePaths(in: html, chapterDir: ""), html)

@@ -137,19 +137,22 @@ enum EPUBPreparation {
 /// Combines all EPUB spine chapters into a single HTML document for continuous scrolling.
 /// Each chapter's body content is extracted, resource paths are rewritten to be relative
 /// to the extraction root, and everything is wrapped in chapter dividers.
-/// The result is cached as `_combined-v10.html` in the extraction directory — it's automatically
+/// The result is cached as `combinedFileName` in the extraction directory — it's automatically
 /// invalidated when the EPUB is re-extracted (the directory is wiped on version change).
 enum EPUBCombiner {
+    /// The file name carries a layout version so that changing the reading CSS
+    /// (or how chapters are combined) regenerates the combined document for
+    /// already-extracted books. Rebuilding from the cached chapters is cheap —
+    /// no re-unzip required.
+    static let combinedFileName = "_combined-v10.html"
+
     /// Builds (or returns cached) combined HTML from all spine items.
-    /// - Returns: URL of the `_combined-v10.html` file in the extraction directory.
+    /// - Returns: URL of the `combinedFileName` file in the extraction directory.
     static func buildCombinedHTML(
         spine: [EPUBDocument.SpineItem],
         extractedRootURL: URL
     ) throws -> URL {
-        // The filename carries a layout version suffix so that bumping the reading
-        // CSS below regenerates the combined document for already-extracted books
-        // (rebuilding from the cached chapters is cheap — no re-unzip required).
-        let combinedURL = extractedRootURL.appending(path: "_combined-v10.html")
+        let combinedURL = extractedRootURL.appending(path: combinedFileName)
 
         // If the combined file already exists (from a previous open), reuse it.
         if FileManager.default.fileExists(atPath: combinedURL.path()) {
@@ -159,7 +162,11 @@ enum EPUBCombiner {
         var stylesheetPaths: [String] = []
         var chapterBodies: [(index: Int, path: String, html: String)] = []
 
-        let rootPath = extractedRootURL.path()
+        // Work with decoded file-system paths (`URL.path()` percent-encodes, and
+        // has not always done so the same way); the results are encoded again
+        // below because they end up as URL references in the HTML.
+        var rootPath = extractedRootURL.path(percentEncoded: false)
+        if !rootPath.hasSuffix("/") { rootPath += "/" }
 
         for item in spine {
             guard let rawContent = try? String(contentsOf: item.url, encoding: .utf8) else {
@@ -170,15 +177,16 @@ enum EPUBCombiner {
             // so we can prefix relative resource paths (images, CSS, etc.).
             let chapterDir: String
             let chapterRelativePath: String
-            let chapterFilePath = item.url.path()
+            let chapterFilePath = item.url.path(percentEncoded: false)
             if chapterFilePath.hasPrefix(rootPath) {
-                let relativePath = String(chapterFilePath.dropFirst(rootPath.count).drop(while: { $0 == "/" }))
-                let components = relativePath.split(separator: "/").dropLast()
-                chapterDir = components.isEmpty ? "" : components.joined(separator: "/") + "/"
-                chapterRelativePath = relativePath
+                let components = chapterFilePath.dropFirst(rootPath.count)
+                    .split(separator: "/")
+                    .map { encodePathComponent(String($0)) }
+                chapterDir = components.dropLast().map { $0 + "/" }.joined()
+                chapterRelativePath = components.joined(separator: "/")
             } else {
                 chapterDir = ""
-                chapterRelativePath = item.url.lastPathComponent
+                chapterRelativePath = encodePathComponent(item.url.lastPathComponent)
             }
 
             // Collect <link rel="stylesheet"> hrefs from the chapter's <head>.
@@ -386,6 +394,13 @@ enum EPUBCombiner {
     }
 
     // MARK: - HTML Parsing Helpers
+
+    /// Percent-encodes one path component for use in a URL reference, so names
+    /// with spaces, `#`, `?` or `%` still point at the right file.
+    static func encodePathComponent(_ component: String) -> String {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        return component.addingPercentEncoding(withAllowedCharacters: allowed) ?? component
+    }
 
     /// Extracts the inner content of the <body> element.
     /// Falls back to the full content if no <body> tag is found (some EPUBs omit it).

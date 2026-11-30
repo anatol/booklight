@@ -8,6 +8,10 @@ struct ReaderScaffold<Engine: ReaderEngine, Content: View>: View {
     let progress: Double?
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
+    /// Keyboard focus for the paging keys below. Taken when the reader opens and
+    /// when the find bar closes; otherwise nothing has focus until the page is
+    /// clicked, and Space does nothing.
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         let engine = session.engine
@@ -95,6 +99,13 @@ struct ReaderScaffold<Engine: ReaderEngine, Content: View>: View {
             .hidden()
         }
         .focusable()
+        .focused($isFocused)
+        // The whole page is the focused view; don't outline it.
+        .focusEffectDisabled()
+        .onAppear { isFocused = true }
+        .onChange(of: session.isSearchVisible) { _, isVisible in
+            if !isVisible { isFocused = true }
+        }
         .onKeyPress(.space, phases: .down) { keyPress in
             // Don't intercept Space when search bar is active (user is typing).
             guard !session.isSearchVisible else { return .ignored }

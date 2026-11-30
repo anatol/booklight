@@ -85,7 +85,16 @@ actor LibraryScanner {
                 {
                     hash = record.contentHash
                 } else {
-                    hash = try Self.calculateHash(fileURL: fileURL)
+                    do {
+                        hash = try Self.calculateHash(fileURL: fileURL)
+                    } catch let error as CancellationError {
+                        throw error
+                    } catch {
+                        // One unreadable file (no permission, an I/O error) must not
+                        // fail the whole scan and freeze the library; it is left out
+                        // until it can be read.
+                        continue
+                    }
                     hashCache.records[pathKey] = FileHashRecord(
                         path: pathKey,
                         fileSize: fileSize,

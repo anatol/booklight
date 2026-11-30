@@ -24,6 +24,19 @@ final class LibraryScannerTests: XCTestCase {
         XCTAssertEqual(files.first { $0.fileURL.lastPathComponent == "b.epub" }?.format, .epub)
     }
 
+    func testUnreadableFileIsSkippedInsteadOfFailingTheScan() async throws {
+        let dir = try TestSupport.makeTempDirectory()
+        try write("readable", to: dir.appending(path: "ok.pdf"))
+        let locked = dir.appending(path: "locked.pdf").path(percentEncoded: false)
+        try write("secret", to: URL(fileURLWithPath: locked))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked) }
+
+        let files = try await makeScanner().scan(directories: [dir])
+
+        XCTAssertEqual(files.map(\.fileURL.lastPathComponent), ["ok.pdf"])
+    }
+
     func testIdenticalContentIsDeduplicatedAndFirstDirectoryWins() async throws {
         let first = try TestSupport.makeTempDirectory()
         let second = try TestSupport.makeTempDirectory()

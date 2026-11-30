@@ -68,39 +68,28 @@ final class PDFScrollProxy: ReaderEngine {
 
     // MARK: - Position save/restore (for returning to pre-search position)
 
-    /// Saved PDF destination from before the search was opened,
-    /// so we can return to the original reading position on dismiss.
-    @ObservationIgnored private var savedDestination: PDFDestination?
+    /// The reading position from before the search was opened,
+    /// so we can return to it on dismiss.
+    @ObservationIgnored private var savedPosition: PDFReadingPosition?
 
     /// Saves the current scroll position so it can be restored later.
     func savePosition() {
-        savedDestination = topOfViewportDestination()
+        savedPosition = pdfView?.readingPosition()
     }
 
     /// Restores the scroll position saved by `savePosition()`,
     /// returning the user to where they were before searching.
     func restorePosition() {
-        guard let dest = savedDestination else { return }
-        pdfView?.go(to: dest)
-        savedDestination = nil
+        guard let savedPosition else { return }
+        pdfView?.go(toPageIndex: savedPosition.pageIndex, offsetY: savedPosition.pageOffsetY)
+        self.savedPosition = nil
     }
 
     /// Discards the saved position without restoring it.
     /// Used when the user confirms they want to stay at the current location
     /// (e.g. by clicking on the content during search).
     func discardSavedPosition() {
-        savedDestination = nil
-    }
-
-    /// Returns a PDFDestination representing the top of the visible viewport.
-    /// Unlike `currentDestination` (which returns the center of the visible area),
-    /// this computes the actual top edge, so `go(to:)` round-trips correctly.
-    func topOfViewportDestination() -> PDFDestination? {
-        guard let pdfView else { return nil }
-        let topCenter = CGPoint(x: pdfView.bounds.midX, y: pdfView.bounds.minY)
-        guard let page = pdfView.page(for: topCenter, nearest: true) else { return nil }
-        let pagePoint = pdfView.convert(topCenter, to: page)
-        return PDFDestination(page: page, at: pagePoint)
+        savedPosition = nil
     }
 
     // MARK: - Search
@@ -208,28 +197,22 @@ final class PDFScrollProxy: ReaderEngine {
         let selection = searchSelections[index]
         pdfView.setCurrentSelection(selection, animate: true)
 
-        // Convert the selection to a PDFDestination so we get predictable
-        // scroll positioning. go(to: PDFSelection) has inconsistent behavior
-        // across matches — sometimes it just ensures visibility rather than
-        // scrolling to a fixed edge. go(to: PDFDestination) always places the
-        // destination point at the top edge of the viewport.
-        if let page = selection.pages.first {
+        // Bring the top of the match to the top edge of the view first; scrolling
+        // to the selection itself (go(to: PDFSelection)) sometimes only makes it
+        // visible instead of moving it to a fixed edge.
+        if let page = selection.pages.first, let document = pdfView.document {
             let bounds = selection.bounds(for: page)
-            // PDFDestination uses PDF coordinates (origin at bottom-left, Y up).
-            // bounds.origin.y is the bottom of the selection rect, so add height
-            // to get the top of the selection in PDF coords.
-            let topOfSelection = CGPoint(
-                x: bounds.origin.x,
-                y: bounds.origin.y + bounds.height)
-            let destination = PDFDestination(page: page, at: topOfSelection)
-            pdfView.go(to: destination)
+            let pageHeight = page.bounds(for: .mediaBox).height
+            // PDF coordinates have their origin bottom-left: the top of the match is maxY.
+            let offsetY = pageHeight > 0 ? 1 - Double(bounds.maxY / pageHeight) : 0
+            pdfView.go(toPageIndex: document.index(for: page), offsetY: offsetY)
         }
 
         // Now the selection is at the top edge of the viewport.
         // Scroll back by half the viewport height to center it vertically.
         if let scrollView = findScrollView() {
             let halfHeight = scrollView.bounds.height / 2.0
-            let newY = max(scrollView.contentOffset.y - halfHeight, 0)
+            let newY = max(scrollView.contentOffset.y - halfHeight, -scrollView.adjustedContentInset.top)
             scrollView.setContentOffset(
                 CGPoint(x: scrollView.contentOffset.x, y: newY),
                 animated: false
@@ -272,15 +255,8 @@ final class PDFScrollProxy: ReaderEngine {
         pdfView.goBack(nil)
     }
 
-    /// PDFView embeds a UIScrollView as a subview; find it by traversal.
     private func findScrollView() -> UIScrollView? {
-        guard let pdfView else { return nil }
-        for subview in pdfView.subviews {
-            if let scrollView = subview as? UIScrollView {
-                return scrollView
-            }
-        }
-        return nil
+        pdfView?.documentScrollView
     }
 }
 
@@ -431,8 +407,10 @@ struct PDFReaderRepresentable: UIViewRepresentable {
         private weak var pdfView: PDFView?
         private var currentDocumentURL: URL?
         private var pageChangedObserver: NSObjectProtocol?
-        /// Observes the underlying UIScrollView to detect intra-page scrolling.
+        /// Observes visible-page changes.
         private var scrollObserver: NSObjectProtocol?
+        /// Observes the scroll offset itself; see `observeScrolling(in:)`.
+        private var offsetObservation: NSKeyValueObservation?
         private var lastSentPageIndex: Int?
         private var lastSentOffsetY: Double?
         private var appliedExternalJumpToken: UUID?
@@ -487,8 +465,8 @@ struct PDFReaderRepresentable: UIViewRepresentable {
                 }
             }
 
-            // Observe visible-pages changes — fires on any scroll, including intra-page.
-            // This is what enables sub-page offset tracking.
+            // Observe visible-pages changes (scrolling within a page is caught by
+            // `observeScrolling(in:)`).
             scrollObserver = NotificationCenter.default.addObserver(
                 forName: Notification.Name.PDFViewVisiblePagesChanged,
                 object: pdfView,
@@ -513,7 +491,6 @@ struct PDFReaderRepresentable: UIViewRepresentable {
                 // changes during the first 1.5 s, and report nothing meanwhile so
                 // the saved value isn't overwritten with a mid-layout measurement.
                 self.isRestoring = true
-                defer { self.isRestoring = false }
                 var appliedSize = pdfView.bounds.size
                 for _ in 0..<30 {
                     try? await Task.sleep(for: .milliseconds(50))
@@ -522,6 +499,10 @@ struct PDFReaderRepresentable: UIViewRepresentable {
                         pdfView.go(toPageIndex: initialPageIndex, offsetY: initialPageOffsetY)
                     }
                 }
+                // Explicitly before reporting: a `defer` would only reset it after
+                // `emitPosition()` returned, which then always bailed out.
+                self.isRestoring = false
+                self.observeScrolling(in: pdfView)
                 self.emitPosition()
             }
         }
@@ -578,6 +559,20 @@ struct PDFReaderRepresentable: UIViewRepresentable {
             }
         }
 
+        /// PDFKit's notifications only fire when the current or the visible pages
+        /// change, not while scrolling within a page, so reading down a page taller
+        /// than the window saved nothing until the next page came into view. Watch
+        /// the scroll offset directly. Installed once the restored position has
+        /// settled, so mid-layout offsets are never reported.
+        private func observeScrolling(in pdfView: PDFView) {
+            guard let scrollView = pdfView.documentScrollView else { return }
+            offsetObservation = scrollView.observe(\.contentOffset) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    self?.schedulePositionUpdate()
+                }
+            }
+        }
+
         /// Debounce scroll events: reset the timer on each scroll, fire after the interval.
         private func schedulePositionUpdate() {
             scrollDebounceTimer?.invalidate()
@@ -625,23 +620,37 @@ struct PDFReaderRepresentable: UIViewRepresentable {
 }
 
 extension PDFView {
+    /// The scroll view PDFView keeps its pages in. PDFView creates it lazily.
+    var documentScrollView: UIScrollView? {
+        subviews.compactMap { $0 as? UIScrollView }.first
+    }
+
     /// Scrolls so the given page, `offsetY` of the way down it (0 = top), is at
-    /// the top of the viewport.
+    /// the top edge of the view, which is where `readingPosition()` measures.
+    ///
+    /// The scroll offset is computed with the same view/page conversion that
+    /// measuring uses, so a saved position comes back exactly. `go(to:)` with a
+    /// `PDFDestination` misplaces the point by the scroll view's top inset (the
+    /// title bar of a window) taken as page points: reopening landed a few lines
+    /// early, and saving that position made it drift further every time.
     func go(toPageIndex pageIndex: Int, offsetY: Double) {
         guard let document, let page = document.page(at: min(max(pageIndex, 0), max(document.pageCount - 1, 0))) else { return }
-        if offsetY > 0 {
-            // PDF coordinates have their origin bottom-left, so the top of the
-            // page is the maximum Y.
-            let pageHeight = page.bounds(for: .mediaBox).height
-            let pdfY = pageHeight * (1.0 - offsetY.clampedToUnit)
+        // PDF coordinates have their origin bottom-left, so the top of the page
+        // is the maximum Y.
+        let pageHeight = page.bounds(for: .mediaBox).height
+        let pdfY = pageHeight * (1.0 - offsetY.clampedToUnit)
+        guard let scrollView = documentScrollView else {
             go(to: PDFDestination(page: page, at: CGPoint(x: 0, y: pdfY)))
-        } else {
-            go(to: page)
+            return
         }
+        let target = convert(CGPoint(x: 0, y: pdfY), from: page)
+        let minOffsetY = -scrollView.adjustedContentInset.top
+        let maxOffsetY = max(scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height, minOffsetY)
+        var offset = scrollView.contentOffset
+        offset.y = min(max(offset.y + target.y - bounds.minY, minOffsetY), maxOffsetY)
+        scrollView.setContentOffset(offset, animated: false)
     }
-}
 
-private extension PDFView {
     /// Sample the top edge of the viewport instead of PDFKit's current page
     /// bookkeeping so page index and within-page offset stay in sync.
     func readingPosition() -> PDFReadingPosition? {
@@ -651,7 +660,7 @@ private extension PDFView {
         // (slides, a short last page) the top edge is still on an earlier page,
         // which kept such books from ever reaching 100%. Report the end of the
         // last page, which also restores to the end.
-        if let scrollView = subviews.compactMap({ $0 as? UIScrollView }).first {
+        if let scrollView = documentScrollView {
             let maxOffsetY = scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height
             if maxOffsetY > 1, scrollView.contentOffset.y >= maxOffsetY - 1 {
                 return PDFReadingPosition(pageIndex: document.pageCount - 1, pageCount: document.pageCount, pageOffsetY: 1)

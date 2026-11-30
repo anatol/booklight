@@ -179,19 +179,20 @@ actor ProgressStore {
             return false
         }
 
-        let bookID = parts[0]
-        guard bookID.count == 64 else {
-            return false
-        }
+        return isBookID(parts[0])
+    }
 
-        return bookID.allSatisfy { char in
-            switch char {
-            case "0" ... "9", "a" ... "f", "A" ... "F":
-                return true
-            default:
-                return false
+    /// Book IDs are SHA-256 hashes: 64 hexadecimal digits.
+    static func isBookID(_ string: some StringProtocol) -> Bool {
+        string.count == 64
+            && string.allSatisfy { char in
+                switch char {
+                case "0" ... "9", "a" ... "f", "A" ... "F":
+                    return true
+                default:
+                    return false
+                }
             }
-        }
     }
 
     static func mergeStates(local: BookProgressState, remote: BookProgressState?) -> BookProgressState {

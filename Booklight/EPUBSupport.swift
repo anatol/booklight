@@ -58,39 +58,105 @@ enum EPUBPreparation {
         return try result.get()
     }
 
+    /// Where books are extracted, one folder per book id. It used to be a
+    /// generic "EPUBCache" right in Caches, which on the Mac all apps share.
+    static var cacheRoot: URL {
+        AppPaths.cacheDirectory.appending(path: "EPUBCache", directoryHint: .isDirectory)
+    }
+
+    /// Written once a book is fully extracted; its modification date records
+    /// when the book was last opened, for pruning. Older versions wrote
+    /// `.version`, also only after a complete extraction.
+    private static let markerName = ".extracted"
+    private static let legacyMarkerName = ".version"
+
     /// The actual preparation logic, called with a coordinated URL that the system
     /// guarantees is accessible on disk.
     private static func prepareFromCoordinatedURL(for book: Book, sourceURL: URL) throws -> EPUBDocument {
         let fileManager = FileManager.default
-        let cacheRoot = try fileManager.url(
-            for: .cachesDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        .appending(path: "EPUBCache", directoryHint: .isDirectory)
-
-        try fileManager.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
-
         let extractedRoot = cacheRoot.appending(path: book.id, directoryHint: .isDirectory)
-        let versionURL = extractedRoot.appending(path: ".version")
 
-        // Use URL-based resource values instead of path-based attributesOfItem —
-        // URL-based APIs respect security-scoped access better on iOS.
-        let resourceValues = try sourceURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        let fileSize = Int64(resourceValues.fileSize ?? 0)
-        let modifiedAt = resourceValues.contentModificationDate ?? .distantPast
-        let expectedVersion = "\(fileSize)-\(Int(modifiedAt.timeIntervalSince1970))"
-
-        let currentVersion = try? String(contentsOf: versionURL, encoding: .utf8)
-        if currentVersion != expectedVersion {
+        // The folder is named after the book's content hash, so a finished
+        // extraction is always current. (Comparing the file's size and date, as
+        // before, re-extracted a book whose tracked copy had a different date.)
+        if !isExtracted(extractedRoot) {
             try? fileManager.removeItem(at: extractedRoot)
             try fileManager.createDirectory(at: extractedRoot, withIntermediateDirectories: true)
             try EPUBArchiveExtractor.extractArchive(at: sourceURL, to: extractedRoot)
-            try expectedVersion.write(to: versionURL, atomically: true, encoding: .utf8)
         }
+        // Creates the marker, or refreshes its date: the book was just opened.
+        try Data().write(to: extractedRoot.appending(path: markerName))
 
         return try parseExtractedBook(at: extractedRoot, fallbackTitle: book.title)
+    }
+
+    private static func isExtracted(_ extractedRoot: URL) -> Bool {
+        [markerName, legacyMarkerName].contains { name in
+            FileManager.default.fileExists(atPath: extractedRoot.appending(path: name).path(percentEncoded: false))
+        }
+    }
+
+    /// When the extracted book was last opened (or, for an extraction that never
+    /// finished, last written).
+    private static func lastOpened(_ extractedRoot: URL) -> Date? {
+        for name in [markerName, legacyMarkerName, ""] {
+            let url = name.isEmpty ? extractedRoot : extractedRoot.appending(path: name)
+            if let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
+                return date
+            }
+        }
+        return nil
+    }
+
+    /// Deletes extracted books that haven't been opened for `age` (30 days),
+    /// and combined documents left behind by older layout versions. Extracted
+    /// books are often tens of megabytes and macOS never purges Caches, so they
+    /// used to pile up for good. Each book is handled on its preparation queue,
+    /// so files can't disappear from under a book that is being opened.
+    static func pruneCache(at root: URL? = nil, olderThan age: TimeInterval = 30 * 24 * 3600, now: Date = .now) async {
+        let root = root ?? cacheRoot
+        guard let entries = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        for entry in entries {
+            _ = try? await preparationQueue.run(key: entry.lastPathComponent) {
+                let fileManager = FileManager.default
+                if let lastOpened = lastOpened(entry), now.timeIntervalSince(lastOpened) > age {
+                    try? fileManager.removeItem(at: entry)
+                    return
+                }
+                let files = (try? fileManager.contentsOfDirectory(atPath: entry.path(percentEncoded: false))) ?? []
+                for file in files where file.hasPrefix("_combined-") && file != EPUBCombiner.combinedFileName {
+                    try? fileManager.removeItem(at: entry.appending(path: file))
+                }
+            }
+        }
+    }
+
+    /// Moves books extracted by older versions from the generic Caches/EPUBCache
+    /// into `cacheRoot`, so they aren't extracted again. Only folders that are
+    /// clearly ours move: named after a book id and holding the old marker.
+    static func migrateLegacyCache(from legacyRoot: URL? = nil, to root: URL? = nil) {
+        let fileManager = FileManager.default
+        let legacyRoot =
+            legacyRoot ?? fileManager.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appending(path: "EPUBCache", directoryHint: .isDirectory)
+        let root = root ?? cacheRoot
+        guard legacyRoot.standardizedFileURL != root.standardizedFileURL,
+            let entries = try? fileManager.contentsOfDirectory(at: legacyRoot, includingPropertiesForKeys: nil)
+        else { return }
+
+        try? fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        for entry in entries
+        where ProgressStore.isBookID(entry.lastPathComponent)
+            && fileManager.fileExists(atPath: entry.appending(path: legacyMarkerName).path(percentEncoded: false))
+        {
+            let destination = root.appending(path: entry.lastPathComponent, directoryHint: .isDirectory)
+            if (try? fileManager.moveItem(at: entry, to: destination)) == nil {
+                try? fileManager.removeItem(at: entry)
+            }
+        }
+        if (try? fileManager.contentsOfDirectory(atPath: legacyRoot.path(percentEncoded: false)))?.isEmpty == true {
+            try? fileManager.removeItem(at: legacyRoot)
+        }
     }
 
     static func parseExtractedBook(at extractedRoot: URL, fallbackTitle: String) throws -> EPUBDocument {

@@ -11,6 +11,12 @@ struct BooklightApp: App {
         // Housekeeping of caches that can be regenerated, off the main thread.
         Task.detached(priority: .background) {
             ThumbnailLoader.removeLegacyThumbnails()
+            #if !DEBUG
+                // Not in development builds: on a Mac, the old shared location
+                // still belongs to the installed copy of the app.
+                EPUBPreparation.migrateLegacyCache()
+            #endif
+            await EPUBPreparation.pruneCache()
         }
     }
 

@@ -37,10 +37,14 @@ struct TrackingLayout: Hashable, Sendable {
 
 /// Locations owned by the app itself (not shared between devices).
 enum AppPaths {
-    /// Root for caches that can be regenerated: file hashes, thumbnails.
+    /// Root for caches that can be regenerated: file hashes, thumbnails, extracted
+    /// EPUBs. Named after the bundle: on the Mac the app isn't sandboxed, so
+    /// Caches is shared by every app, and a development build (with its own
+    /// bundle id) must not use, or clean up, the installed app's caches.
     static var cacheDirectory: URL {
         let urls = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
-        let cacheDir = urls[0].appending(path: "com.anatol.Booklight", directoryHint: .isDirectory)
+        let name = Bundle.main.bundleIdentifier ?? "com.anatol.Booklight"
+        let cacheDir = urls[0].appending(path: name, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         return cacheDir
     }

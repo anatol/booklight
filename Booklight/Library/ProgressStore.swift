@@ -145,7 +145,10 @@ actor ProgressStore {
         try FileManager.default.createDirectory(at: layout.progressDirectory, withIntermediateDirectories: true)
 
         let stateFileURL = layout.progressFileURL(for: state.bookID)
-        let diskState = try loadState(from: stateFileURL)
+        // A file that can't be decoded (cut short by a sync tool, edited by hand)
+        // is replaced rather than merged. Failing here instead would block every
+        // later save for the book until someone deleted the file.
+        let diskState = (try? loadState(from: stateFileURL)) ?? nil
         let merged = mergeStates(local: state, remote: diskState)
 
         let encoder = JSONEncoder()

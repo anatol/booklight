@@ -89,6 +89,21 @@ final class ProgressStoreTests: XCTestCase {
         XCTAssertEqual(Set(loaded.keys), [id])
     }
 
+    func testUnreadableFileOnDiskIsReplacedInsteadOfBlockingSaves() async throws {
+        let layout = try makeLayout()
+        let id = TestSupport.bookID("9")
+        try FileManager.default.createDirectory(at: layout.progressDirectory, withIntermediateDirectories: true)
+        // E.g. a half-synced file.
+        try Data(#"{"bookID": "99", "updat"#.utf8).write(to: layout.progressFileURL(for: id))
+        let store = ProgressStore(layout: layout, debounce: .seconds(60))
+
+        await store.schedule(pdfState(id, page: 7, updatedAt: .now))
+        try await store.flush()
+
+        let loaded = try await store.loadAll()
+        XCTAssertEqual(loaded[id]?.pdfPageIndex, 7)
+    }
+
     func testEPUBOffsetRoundTripsAndOldFilesStillDecode() throws {
         let state = BookProgressState.epub(
             bookID: TestSupport.bookID("1"), chapterIndex: 2, chapterPath: "c.xhtml", chapterProgress: 0.25,

@@ -53,7 +53,7 @@ final class EPUBScrollProxy: ReaderEngine {
     /// returning the user to where they were before searching.
     func restorePosition() {
         guard let json = savedProgressJSON else { return }
-        webView?.evaluateJavaScript("window.restoreCenterProgress(\(json));")
+        webView?.evaluateJavaScript("\(Self.clearHoldScript) window.restoreCenterProgress(\(json));")
         savedProgressJSON = nil
     }
 
@@ -135,14 +135,20 @@ final class EPUBScrollProxy: ReaderEngine {
 
     // MARK: - Scrolling
 
+    /// Ends the hold that keeps re-applying the position restored on open while
+    /// images load (see `holdRestore`). The page clears it on wheel, touch, key
+    /// and mouse events; moves made from here don't produce those, so without
+    /// this a late image could snap the view back to where the book opened.
+    static let clearHoldScript = "if (window.clearHold) window.clearHold();"
+
     /// Scroll the EPUB content down by ~90% of the viewport (slight overlap for context).
     func scrollPageDown() {
-        webView?.evaluateJavaScript("window.scrollBy(0, window.innerHeight * 0.9)")
+        webView?.evaluateJavaScript("\(Self.clearHoldScript) window.scrollBy(0, window.innerHeight * 0.9)")
     }
 
     /// Scroll the EPUB content up by ~90% of the viewport.
     func scrollPageUp() {
-        webView?.evaluateJavaScript("window.scrollBy(0, -window.innerHeight * 0.9)")
+        webView?.evaluateJavaScript("\(Self.clearHoldScript) window.scrollBy(0, -window.innerHeight * 0.9)")
     }
 
     /// Jump back to where the reader was before the last followed internal link.
@@ -593,6 +599,7 @@ private struct EPUBWebView: UIViewRepresentable {
                         this._matches[this._currentIndex].classList.remove('current');
                     }
 
+                    if (window.clearHold) window.clearHold();
                     this._currentIndex = index;
                     var match = this._matches[index];
                     match.classList.add('current');
@@ -637,6 +644,7 @@ private struct EPUBWebView: UIViewRepresentable {
             window.readerJumpTo = (chapter, fragment) => {
                 const target = findTarget(chapter, fragment);
                 if (!target) return false;
+                if (window.clearHold) window.clearHold();
                 jumpStack.push(window.computeCenterProgress());
                 target.scrollIntoView({ block: 'start' });
                 return true;
@@ -647,6 +655,7 @@ private struct EPUBWebView: UIViewRepresentable {
             };
 
             window.readerJumpBack = () => {
+                if (window.clearHold) window.clearHold();
                 const previous = jumpStack.pop();
                 if (previous) window.restoreCenterProgress(previous);
             };

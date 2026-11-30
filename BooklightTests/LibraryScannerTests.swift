@@ -115,6 +115,9 @@ final class LibraryScannerTests: XCTestCase {
         XCTAssertEqual(trackedA, trackedAAgain)
         XCTAssertEqual(try String(contentsOf: trackedA, encoding: .utf8), "content A")
         XCTAssertEqual(try String(contentsOf: trackedB, encoding: .utf8), "content B")
+        // Copies are made under a hidden name and renamed; nothing is left behind.
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: layout.booksDirectory.path(percentEncoded: false))
+        XCTAssertEqual(Set(leftovers), [trackedA.lastPathComponent, trackedB.lastPathComponent])
     }
 
     func testRemovingTrackedCopyNeverDeletesAnUnrelatedFile() throws {

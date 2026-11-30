@@ -16,7 +16,17 @@ struct ActiveShelf: Sendable {
 
         let destURL = Self.destinationURL(for: book, in: layout.booksDirectory)
         if !fileManager.fileExists(atPath: destURL.path(percentEncoded: false)) {
-            try fileManager.copyItem(at: book.fileURL, to: destURL)
+            // `books/` is watched, and a scan started by the new file would hash it
+            // half-written and list a phantom book. Copy under a hidden name (scans
+            // skip hidden files) and rename once the copy is complete.
+            let partialURL = layout.booksDirectory.appending(path: ".\(UUID().uuidString).partial")
+            do {
+                try fileManager.copyItem(at: book.fileURL, to: partialURL)
+                try fileManager.moveItem(at: partialURL, to: destURL)
+            } catch {
+                try? fileManager.removeItem(at: partialURL)
+                throw error
+            }
         }
         return destURL
     }

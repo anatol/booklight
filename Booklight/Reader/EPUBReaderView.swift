@@ -296,6 +296,8 @@ struct EPUBBookView: View {
                             }
                         }
                     ) { chapterIndex, chapterProgress, chapterOffsetY, overallProgress in
+                        // Search matches aren't reading positions; see PDFBookView.
+                        guard !session.isSearchVisible else { return }
                         // Clamp values to valid ranges before persisting.
                         let clampedIndex = min(max(chapterIndex, 0), max(document.spine.count - 1, 0))
                         let clampedChapterProgress = chapterProgress.clampedToUnit
@@ -309,11 +311,7 @@ struct EPUBBookView: View {
                             chapterOffsetY: chapterOffsetY,
                             overallProgress: clampedOverall
                         )
-                        // Update title progress only when not searching, so the title
-                        // reflects the actual reading position rather than search matches.
-                        if !session.isSearchVisible {
-                            displayedProgress = clampedOverall
-                        }
+                        displayedProgress = clampedOverall
                     }
                 } else if isPreparing {
                     ProgressView("Opening EPUB…")

@@ -313,17 +313,18 @@ struct PDFBookView: View {
                     }
                 }
             ) { pageIndex, pageCount, pageOffsetY in
+                // While the find bar is open the view jumps between matches, which
+                // aren't reading positions: saving them would persist (and sync) a
+                // match if the app quit mid-search. Closing the bar restores the
+                // position and confirming a match reports it, so both get saved.
+                guard !session.isSearchVisible else { return }
                 library.savePDFPosition(for: book, pageIndex: pageIndex, pageCount: pageCount, pageOffsetY: pageOffsetY)
-                // Update title progress only when not searching, so the title
-                // reflects the actual reading position rather than search matches.
-                if !session.isSearchVisible {
-                    let readingPosition = PDFReadingPosition(
-                        pageIndex: pageIndex,
-                        pageCount: pageCount,
-                        pageOffsetY: pageOffsetY
-                    )
-                    displayedProgress = readingPosition.progress.clampedToUnit
-                }
+                let readingPosition = PDFReadingPosition(
+                    pageIndex: pageIndex,
+                    pageCount: pageCount,
+                    pageOffsetY: pageOffsetY
+                )
+                displayedProgress = readingPosition.progress.clampedToUnit
             }
             .readerPageTheme(theme)
             // In full screen the (hidden) title bar still counts as a top safe

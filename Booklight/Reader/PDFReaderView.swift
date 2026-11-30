@@ -305,6 +305,7 @@ struct PDFBookView: View {
                 externalPageIndex: book.progressState?.pdfPageIndex ?? 0,
                 externalPageOffsetY: book.progressState?.pdfPageOffsetY ?? 0,
                 scrollProxy: session.engine,
+                theme: theme,
                 onContentTapped: {
                     // During search, a tap confirms the current position as the
                     // reading location; otherwise it toggles the reader bars.
@@ -349,6 +350,7 @@ struct PDFReaderRepresentable: UIViewRepresentable {
     let externalPageIndex: Int
     let externalPageOffsetY: Double
     let scrollProxy: PDFScrollProxy
+    let theme: ReaderTheme
     /// Called when the user taps on the PDF content area.
     let onContentTapped: () -> Void
     /// Callback: (pageIndex, pageCount, normalizedPageOffsetY)
@@ -367,7 +369,7 @@ struct PDFReaderRepresentable: UIViewRepresentable {
         // PDFKit's default page-break margins leave grey strips left and right of
         // the page; keep only a small gap between pages.
         pdfView.pageBreakMargins = UIEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
-        pdfView.backgroundColor = .secondarySystemBackground
+        pdfView.backgroundColor = Self.backgroundColor(for: theme)
         // The reader's own scrubber replaces the system scroll indicator. PDFView
         // creates its scroll view lazily, so look again once it has been laid out.
         func hideSystemIndicator(of pdfView: PDFView?) {
@@ -394,7 +396,16 @@ struct PDFReaderRepresentable: UIViewRepresentable {
         return pdfView
     }
 
+    /// The color around and between pages. The dark theme inverts the whole view,
+    /// so it needs a light color to come out dark: the system background, which
+    /// is dark in that theme, was inverted into light stripes between the pages
+    /// and behind the title bar.
+    static func backgroundColor(for theme: ReaderTheme) -> UIColor {
+        theme == .dark ? UIColor(white: 0.89, alpha: 1) : .secondarySystemBackground
+    }
+
     func updateUIView(_ pdfView: PDFView, context: Context) {
+        pdfView.backgroundColor = Self.backgroundColor(for: theme)
         context.coordinator.onPositionChange = onPositionChange
         context.coordinator.onContentTapped = onContentTapped
         scrollProxy.pdfView = pdfView

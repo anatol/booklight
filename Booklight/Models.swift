@@ -240,9 +240,11 @@ struct PDFReadingPosition: Hashable, Sendable {
     }
 
     /// Convert a page-relative position into overall book progress.
-    /// PDF progress is measured across the intervals between page tops.
+    /// PDF progress is measured across the intervals between page tops. A
+    /// single page has no such interval, so its own offset is the progress
+    /// (it used to count as finished the moment it was opened).
     var progress: Double {
-        guard pageCount > 1 else { return 1 }
+        guard pageCount > 1 else { return pageOffsetY }
         return ((Double(pageIndex) + pageOffsetY) / Double(pageCount - 1)).clampedToUnit
     }
 }

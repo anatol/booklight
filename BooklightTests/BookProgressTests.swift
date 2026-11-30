@@ -45,6 +45,19 @@ final class BookProgressTests: XCTestCase {
         XCTAssertEqual(position.progress, 1)
     }
 
+    func testSinglePagePDFProgressFollowsTheOffset() {
+        XCTAssertEqual(PDFReadingPosition(pageIndex: 0, pageCount: 1, pageOffsetY: 0).progress, 0)
+        XCTAssertEqual(PDFReadingPosition(pageIndex: 0, pageCount: 1, pageOffsetY: 0.5).progress, 0.5)
+        XCTAssertEqual(PDFReadingPosition(pageIndex: 0, pageCount: 1, pageOffsetY: 1).progress, 1)
+        XCTAssertFalse(BookProgressState.pdf(bookID: "one", pageIndex: 0, pageCount: 1, lastOpenedAt: oldDate).isFinished)
+    }
+
+    func testEndOfTheLastPageIsFinished() {
+        let state = BookProgressState.pdf(bookID: "end", pageIndex: 9, pageCount: 10, pageOffsetY: 1, lastOpenedAt: oldDate)
+        XCTAssertEqual(state.progress, 1)
+        XCTAssertTrue(state.isFinished)
+    }
+
     func testMergeStatesPrefersMostRecentlyUpdatedPosition() {
         var olderState = BookProgressState.pdf(
             bookID: "merge",

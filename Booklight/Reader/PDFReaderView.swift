@@ -636,6 +636,17 @@ private extension PDFView {
     func readingPosition() -> PDFReadingPosition? {
         guard let document else { return nil }
 
+        // Scrolled to the very end: when pages are shorter than the window
+        // (slides, a short last page) the top edge is still on an earlier page,
+        // which kept such books from ever reaching 100%. Report the end of the
+        // last page, which also restores to the end.
+        if let scrollView = subviews.compactMap({ $0 as? UIScrollView }).first {
+            let maxOffsetY = scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height
+            if maxOffsetY > 1, scrollView.contentOffset.y >= maxOffsetY - 1 {
+                return PDFReadingPosition(pageIndex: document.pageCount - 1, pageCount: document.pageCount, pageOffsetY: 1)
+            }
+        }
+
         let topCenter = CGPoint(x: bounds.midX, y: bounds.minY)
         guard let page = page(for: topCenter, nearest: true) else { return nil }
 

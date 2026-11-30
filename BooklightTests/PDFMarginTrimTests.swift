@@ -25,17 +25,17 @@ final class PDFMarginTrimTests: XCTestCase {
         return document.page(at: 1)!.bounds(for: .cropBox)
     }
 
-    /// A narrow column of text in the middle of a wide page.
+    /// A column of text with wide margins either side.
     private let column: [(String, CGPoint)] = [
-        ("Column text line one", CGPoint(x: 110, y: 60)),
-        ("Column text line two", CGPoint(x: 110, y: 200)),
+        ("Column text, the first line of it", CGPoint(x: 70, y: 60)),
+        ("Column text, the second line of it", CGPoint(x: 70, y: 200)),
     ]
 
     func testWideMarginsAreTrimmedToTheText() {
         let crop = trim(document(column))
 
-        XCTAssertGreaterThan(crop.minX, 90)
-        XCTAssertLessThan(crop.maxX, 230)
+        XCTAssertGreaterThan(crop.minX, 50)
+        XCTAssertLessThan(crop.maxX, 260)
         // Only the sides change, so saved positions within a page stay valid.
         XCTAssertEqual(crop.minY, 0)
         XCTAssertEqual(crop.height, 400)
@@ -61,7 +61,22 @@ final class PDFMarginTrimTests: XCTestCase {
         XCTAssertEqual(crop.height, printCrop.height)
         XCTAssertGreaterThanOrEqual(crop.minX, printCrop.minX)
         XCTAssertLessThanOrEqual(crop.maxX, printCrop.maxX)
-        XCTAssertGreaterThan(crop.minX, 90, "trimmed to the column, ignoring the slug outside the crop box")
+        XCTAssertGreaterThan(crop.minX, 50, "trimmed to the column, ignoring the slug outside the crop box")
+    }
+
+    /// Slides whose only text is a title in a corner used to be cropped to a
+    /// sliver, which fit-to-width then blew up to several screens per slide.
+    func testLandscapePagesAndVeryNarrowTextAreUntouched() {
+        let slides = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 225)).pdfData { context in
+            context.beginPage()
+            ("Slide title" as NSString).draw(at: CGPoint(x: 30, y: 20), withAttributes: [.font: UIFont.systemFont(ofSize: 10)])
+        }
+        let deck = PDFDocument(data: slides)!
+        PDFReaderRepresentable.Coordinator.trimSideMargins(of: deck)
+        XCTAssertEqual(deck.page(at: 0)!.bounds(for: .cropBox), CGRect(x: 0, y: 0, width: 400, height: 225))
+
+        // Text covering less than half the width: the rest is likely figures.
+        XCTAssertEqual(trim(document([("Caption", CGPoint(x: 120, y: 300))])), pageRect)
     }
 
     func testPagesWithoutTextOrRotatedAreUntouched() {

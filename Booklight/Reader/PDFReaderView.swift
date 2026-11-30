@@ -513,6 +513,11 @@ struct PDFReaderRepresentable: UIViewRepresentable {
         /// one shared inset (as a fraction of page width) keeps the text size
         /// consistent from page to page. Vertical extent is left untouched so
         /// saved reading positions stay valid.
+        ///
+        /// Only text is measured, so pictures outside it would be cut off. That is
+        /// why landscape pages (slides, spreads) are never cropped, and nothing
+        /// is when the text covers less than half the width: on such pages the
+        /// rest is usually figures, not margin.
         static func trimSideMargins(of document: PDFDocument) {
             let count = document.pageCount
             guard count > 0 else { return }
@@ -522,7 +527,7 @@ struct PDFReaderRepresentable: UIViewRepresentable {
             var sampled = 0
             for i in 0..<sampleCount {
                 let index = i * count / sampleCount
-                guard let page = document.page(at: index), page.rotation == 0 else { continue }
+                guard let page = document.page(at: index), page.rotation == 0, isPortrait(page) else { continue }
                 // Measure within the crop box, which is what PDFKit shows: print
                 // PDFs often have a larger media box with bleed, crop marks and
                 // slug text outside it.
@@ -543,11 +548,12 @@ struct PDFReaderRepresentable: UIViewRepresentable {
             let padding: CGFloat = 0.02
             let left = max(minLeft - padding, 0)
             let right = max(minRight - padding, 0)
-            // Not worth altering the document for a barely visible gain.
-            guard left + right > 0.05 else { return }
+            // Not worth altering the document for a barely visible gain, and too
+            // risky past half the page.
+            guard left + right > 0.05, left + right <= 0.5 else { return }
 
             for index in 0..<count {
-                guard let page = document.page(at: index), page.rotation == 0 else { continue }
+                guard let page = document.page(at: index), page.rotation == 0, isPortrait(page) else { continue }
                 // Narrow the existing crop box rather than rebuilding it from the
                 // media box, which would bring back what the PDF itself crops away.
                 let box = page.bounds(for: .cropBox)
@@ -571,6 +577,11 @@ struct PDFReaderRepresentable: UIViewRepresentable {
                     self?.schedulePositionUpdate()
                 }
             }
+        }
+
+        private static func isPortrait(_ page: PDFPage) -> Bool {
+            let box = page.bounds(for: .cropBox)
+            return box.height >= box.width
         }
 
         /// Debounce scroll events: reset the timer on each scroll, fire after the interval.

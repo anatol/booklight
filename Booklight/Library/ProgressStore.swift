@@ -116,7 +116,7 @@ actor ProgressStore {
         pending[bookID] = nil
 
         let fileURL = layout.progressFileURL(for: bookID)
-        if FileManager.default.fileExists(atPath: fileURL.path()) {
+        if FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)) {
             try FileManager.default.removeItem(at: fileURL)
         }
         lastKnownModification[bookID] = nil
@@ -158,7 +158,7 @@ actor ProgressStore {
     }
 
     static func loadState(from url: URL) throws -> BookProgressState? {
-        guard FileManager.default.fileExists(atPath: url.path()) else {
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
             return nil
         }
 

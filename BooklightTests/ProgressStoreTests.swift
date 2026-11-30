@@ -19,7 +19,7 @@ final class ProgressStoreTests: XCTestCase {
 
         await store.schedule(pdfState(id, page: 3, updatedAt: Date(timeIntervalSince1970: 100)))
         // Debounced: nothing on disk yet.
-        XCTAssertFalse(FileManager.default.fileExists(atPath: layout.progressFileURL(for: id).path()))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: layout.progressFileURL(for: id).path(percentEncoded: false)))
 
         try await store.flush()
         let loaded = try await store.loadAll()
@@ -56,7 +56,7 @@ final class ProgressStoreTests: XCTestCase {
         try await store.remove(bookID: id)
         try await store.flush()
 
-        XCTAssertFalse(FileManager.default.fileExists(atPath: layout.progressFileURL(for: id).path()))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: layout.progressFileURL(for: id).path(percentEncoded: false)))
         let loaded = try await store.loadAll()
         XCTAssertTrue(loaded.isEmpty)
     }
@@ -69,7 +69,7 @@ final class ProgressStoreTests: XCTestCase {
         await store.schedule(pdfState(id, page: 4, updatedAt: .now))
         try await Task.sleep(for: .milliseconds(600))
 
-        XCTAssertTrue(FileManager.default.fileExists(atPath: layout.progressFileURL(for: id).path()))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: layout.progressFileURL(for: id).path(percentEncoded: false)))
     }
 
     func testLoadAllSkipsConflictCopiesAndCorruptFiles() async throws {

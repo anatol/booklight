@@ -532,7 +532,7 @@ private struct BookCard: View {
 
 /// Formats a directory path for display, replacing the home directory prefix with "~".
 private func displayPath(for url: URL) -> String {
-    var path = url.path()
+    var path = url.path(percentEncoded: false)
     if path.hasSuffix("/") && path.count > 1 { path = String(path.dropLast()) }
     let home = NSHomeDirectory()
     if path == home {

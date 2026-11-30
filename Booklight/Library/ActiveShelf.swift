@@ -15,7 +15,7 @@ struct ActiveShelf: Sendable {
         }
 
         let destURL = Self.destinationURL(for: book, in: layout.booksDirectory)
-        if !fileManager.fileExists(atPath: destURL.path()) {
+        if !fileManager.fileExists(atPath: destURL.path(percentEncoded: false)) {
             try fileManager.copyItem(at: book.fileURL, to: destURL)
         }
         return destURL
@@ -36,12 +36,12 @@ struct ActiveShelf: Sendable {
         let fileManager = FileManager.default
         let preferredURL = booksDirectory.appending(path: book.fileURL.lastPathComponent)
 
-        if !fileManager.fileExists(atPath: preferredURL.path()) {
+        if !fileManager.fileExists(atPath: preferredURL.path(percentEncoded: false)) {
             return preferredURL
         }
 
         // Reuse an existing file if it already matches byte-for-byte.
-        if fileManager.contentsEqual(atPath: book.fileURL.path(), andPath: preferredURL.path()) {
+        if fileManager.contentsEqual(atPath: book.fileURL.path(percentEncoded: false), andPath: preferredURL.path(percentEncoded: false)) {
             return preferredURL
         }
 
@@ -55,8 +55,8 @@ struct ActiveShelf: Sendable {
             let fileName = ext.isEmpty ? candidateBase : "\(candidateBase).\(ext)"
             let candidateURL = booksDirectory.appending(path: fileName)
 
-            if !fileManager.fileExists(atPath: candidateURL.path())
-                || fileManager.contentsEqual(atPath: book.fileURL.path(), andPath: candidateURL.path())
+            if !fileManager.fileExists(atPath: candidateURL.path(percentEncoded: false))
+                || fileManager.contentsEqual(atPath: book.fileURL.path(percentEncoded: false), andPath: candidateURL.path(percentEncoded: false))
             {
                 return candidateURL
             }

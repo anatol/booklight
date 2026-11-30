@@ -134,7 +134,9 @@ actor LibraryScanner {
         return books
     }
 
-    /// Cache keys are `URL.path()` strings, so match them against the same form.
+    /// Cache keys are percent-encoded `URL.path()` strings (kept that way so existing
+    /// caches stay valid), so match them against the same form. They are only keys:
+    /// never hand them to file-system APIs, which expect decoded paths.
     private static func directoryPrefix(for directory: URL) -> String {
         let path = directory.path()
         return path.hasSuffix("/") ? path : path + "/"

@@ -155,7 +155,7 @@ enum EPUBCombiner {
         let combinedURL = extractedRootURL.appending(path: combinedFileName)
 
         // If the combined file already exists (from a previous open), reuse it.
-        if FileManager.default.fileExists(atPath: combinedURL.path()) {
+        if FileManager.default.fileExists(atPath: combinedURL.path(percentEncoded: false)) {
             return combinedURL
         }
 

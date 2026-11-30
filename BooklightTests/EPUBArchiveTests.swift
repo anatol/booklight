@@ -35,9 +35,9 @@ final class EPUBArchiveTests: XCTestCase {
         let out = try extract(zip.build())
 
         // The `..` components are dropped, so the file lands inside the destination.
-        XCTAssertTrue(FileManager.default.fileExists(atPath: out.appending(path: "escaped.txt").path()))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: out.appending(path: "escaped.txt").path(percentEncoded: false)))
         XCTAssertFalse(FileManager.default.fileExists(atPath: out.deletingLastPathComponent().appending(path: "escaped.txt").path()))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: out.appending(path: "ok.txt").path()))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: out.appending(path: "ok.txt").path(percentEncoded: false)))
     }
 
     func testTruncatedArchivesThrowInsteadOfCrashing() throws {

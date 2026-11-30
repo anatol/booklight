@@ -4,9 +4,12 @@ import zlib
 
 /// Helpers shared by the tests: temp folders and a minimal ZIP writer.
 enum TestSupport {
-    static func makeTempDirectory(_ name: String = #function) throws -> URL {
+    /// A fresh folder whose path contains a space and a non-ASCII character, like
+    /// the user's real folders do (iCloud Drive lives in "Mobile Documents"), so
+    /// tests catch percent-encoded paths being handed to file-system APIs.
+    static func makeTempDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory
-            .appending(path: "BooklightTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+            .appending(path: "Booklight Tests é-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }

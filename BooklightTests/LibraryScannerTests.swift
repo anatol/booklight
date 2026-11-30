@@ -118,7 +118,7 @@ final class LibraryScannerTests: XCTestCase {
 
         try ActiveShelf(layout: layout).removeTrackedCopy(of: book)
 
-        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path()))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: library.path()))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path(percentEncoded: false)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: library.path(percentEncoded: false)))
     }
 }

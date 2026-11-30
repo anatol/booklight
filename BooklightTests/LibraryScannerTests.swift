@@ -51,6 +51,20 @@ final class LibraryScannerTests: XCTestCase {
         XCTAssertNil(files.first { $0.fileURL.lastPathComponent == "Copy of Book.pdf" })
     }
 
+    func testDateAddedComesFromTheFolderNotTheFileDate() async throws {
+        let dir = try TestSupport.makeTempDirectory()
+        let url = dir.appending(path: "Old.pdf")
+        try write("old file", to: url)
+        let longAgo = Date(timeIntervalSince1970: 1_000_000_000)
+        try FileManager.default.setAttributes([.modificationDate: longAgo], ofItemAtPath: url.path(percentEncoded: false))
+
+        let files = try await makeScanner().scan(directories: [dir])
+        let file = try XCTUnwrap(files.first)
+
+        XCTAssertEqual(file.modifiedAt.timeIntervalSince1970, longAgo.timeIntervalSince1970, accuracy: 1)
+        XCTAssertGreaterThan(file.addedAt, Date(timeIntervalSinceNow: -600))
+    }
+
     func testIDIsTheSHA256OfTheContent() async throws {
         let dir = try TestSupport.makeTempDirectory()
         try write("hello", to: dir.appending(path: "h.pdf"))
@@ -112,7 +126,7 @@ final class LibraryScannerTests: XCTestCase {
 
     func testComposeBooksPrefersTrackingCopiesAndAttachesProgress() {
         func file(_ id: String, _ path: String) -> ScannedFile {
-            ScannedFile(id: id, fileURL: URL(fileURLWithPath: path), format: .pdf, fileSize: 1, modifiedAt: .distantPast)
+            ScannedFile(id: id, fileURL: URL(fileURLWithPath: path), format: .pdf, fileSize: 1, modifiedAt: .distantPast, addedAt: .distantPast)
         }
         let state = BookProgressState.initial(bookID: "x")
 

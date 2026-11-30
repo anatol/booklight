@@ -1,9 +1,11 @@
 import Foundation
 
+/// Orders for the Library section. Its books are never active, so there is no
+/// "last opened" order: they have never been opened.
 enum LibrarySortOption: String, CaseIterable, Identifiable, Sendable {
     case title
+    case addedAt
     case modifiedAt
-    case lastOpenedAt
     case fileSize
     case format
 
@@ -13,10 +15,10 @@ enum LibrarySortOption: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .title:
             return "Name"
+        case .addedAt:
+            return "Date Added"
         case .modifiedAt:
             return "Modification Time"
-        case .lastOpenedAt:
-            return "Last Opened"
         case .fileSize:
             return "File Size"
         case .format:
@@ -28,10 +30,10 @@ enum LibrarySortOption: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .title:
             return "Name"
+        case .addedAt:
+            return "Added"
         case .modifiedAt:
             return "Modified"
-        case .lastOpenedAt:
-            return "Opened"
         case .fileSize:
             return "Size"
         case .format:
@@ -172,11 +174,9 @@ enum LibrarySearch {
                 return left.modifiedAt > right.modifiedAt
             }
 
-        case .lastOpenedAt:
-            let leftOpenedAt = left.lastOpenedAt ?? .distantPast
-            let rightOpenedAt = right.lastOpenedAt ?? .distantPast
-            if leftOpenedAt != rightOpenedAt {
-                return leftOpenedAt > rightOpenedAt
+        case .addedAt:
+            if left.addedAt != right.addedAt {
+                return left.addedAt > right.addedAt
             }
 
         case .fileSize:

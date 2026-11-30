@@ -21,22 +21,14 @@ final class BookSortingTests: XCTestCase {
         XCTAssertEqual(sorted.map(\.id), ["newer", "older"])
     }
 
-    func testSortOtherBooksByLastOpenedPlacesNeverOpenedLast() {
-        let neverOpened = makeBook(
-            id: "never-opened",
-            title: "Never Opened",
-            modifiedAt: baseDate
-        )
-        let recentlyOpened = makeBook(
-            id: "recently-opened",
-            title: "Recently Opened",
-            modifiedAt: baseDate.addingTimeInterval(-500),
-            lastOpenedAt: baseDate
-        )
+    func testSortOtherBooksByDateAddedNewestFirst() {
+        // Added recently, though the file itself is old (e.g. copied from a backup).
+        let justAdded = makeBook(id: "just-added", title: "B", modifiedAt: baseDate.addingTimeInterval(-90_000), addedAt: baseDate)
+        let addedLongAgo = makeBook(id: "long-ago", title: "A", modifiedAt: baseDate, addedAt: baseDate.addingTimeInterval(-5_000))
 
-        let sorted = LibrarySearch.sortOtherBooks([neverOpened, recentlyOpened], using: .lastOpenedAt)
+        let sorted = LibrarySearch.sortOtherBooks([addedLongAgo, justAdded], using: .addedAt)
 
-        XCTAssertEqual(sorted.map(\.id), ["recently-opened", "never-opened"])
+        XCTAssertEqual(sorted.map(\.id), ["just-added", "long-ago"])
     }
 
     func testSortOtherBooksKeepsSearchRelevanceAheadOfSelectedSort() {
@@ -64,6 +56,7 @@ final class BookSortingTests: XCTestCase {
         id: String,
         title: String,
         modifiedAt: Date,
+        addedAt: Date? = nil,
         lastOpenedAt: Date? = nil
     ) -> Book {
         Book(
@@ -72,7 +65,7 @@ final class BookSortingTests: XCTestCase {
             fileURL: URL(fileURLWithPath: "/tmp/\(id).pdf"),
             format: .pdf,
             fileSize: 1_024,
-            addedAt: modifiedAt,
+            addedAt: addedAt ?? modifiedAt,
             modifiedAt: modifiedAt,
             progressState: lastOpenedAt.map {
                 BookProgressState.pdf(

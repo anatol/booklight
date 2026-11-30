@@ -8,6 +8,9 @@ struct ScannedFile: Hashable, Sendable {
     var format: BookFormat
     var fileSize: Int64
     var modifiedAt: Date
+    /// When the file was put in its folder (falling back to its creation and
+    /// modification dates), for the "Date Added" order.
+    var addedAt: Date
 }
 
 /// Discovers book files in the tracking directory and local libraries.
@@ -66,7 +69,7 @@ actor LibraryScanner {
             guard
                 let enumerator = fileManager.enumerator(
                     at: directory,
-                    includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey],
+                    includingPropertiesForKeys: Array(Self.resourceKeys),
                     options: [.skipsHiddenFiles, .skipsPackageDescendants]
                 )
             else { continue }
@@ -75,7 +78,7 @@ actor LibraryScanner {
                 try Task.checkCancellation()
                 guard let format = BookFormat(url: fileURL) else { continue }
                 guard
-                    let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]),
+                    let values = try? fileURL.resourceValues(forKeys: Self.resourceKeys),
                     values.isRegularFile == true,
                     let modifiedAt = values.contentModificationDate,
                     let fileSizeVal = values.fileSize
@@ -111,7 +114,9 @@ actor LibraryScanner {
                 }
 
                 guard seenHashes.insert(hash).inserted else { continue }
-                files.append(ScannedFile(id: hash, fileURL: fileURL, format: format, fileSize: fileSize, modifiedAt: modifiedAt))
+                let addedAt = values.addedToDirectoryDate ?? values.creationDate ?? modifiedAt
+                files.append(
+                    ScannedFile(id: hash, fileURL: fileURL, format: format, fileSize: fileSize, modifiedAt: modifiedAt, addedAt: addedAt))
             }
 
             saveCacheIfNeeded()
@@ -139,7 +144,7 @@ actor LibraryScanner {
                     fileURL: file.fileURL,
                     format: file.format,
                     fileSize: file.fileSize,
-                    addedAt: file.modifiedAt,
+                    addedAt: file.addedAt,
                     modifiedAt: file.modifiedAt,
                     progressState: progressStates[file.id]
                 )
@@ -148,6 +153,10 @@ actor LibraryScanner {
         books.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         return books
     }
+
+    private static let resourceKeys: Set<URLResourceKey> = [
+        .isRegularFileKey, .contentModificationDateKey, .fileSizeKey, .addedToDirectoryDateKey, .creationDateKey,
+    ]
 
     /// Cache keys are percent-encoded `URL.path()` strings (kept that way so existing
     /// caches stay valid), so match them against the same form. They are only keys:

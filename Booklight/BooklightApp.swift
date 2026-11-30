@@ -7,6 +7,13 @@ struct BooklightApp: App {
     /// single progress write queue per tracking directory.
     @State private var library = LibraryModel()
 
+    init() {
+        // Housekeeping of caches that can be regenerated, off the main thread.
+        Task.detached(priority: .background) {
+            ThumbnailLoader.removeLegacyThumbnails()
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

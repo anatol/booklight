@@ -436,6 +436,12 @@ enum EPUBCombiner {
         return component.addingPercentEncoding(withAllowedCharacters: allowed) ?? component
     }
 
+    /// Whether `value` starts with a URI scheme (`https:`, `mailto:`, `tel:`,
+    /// `data:`, …), i.e. it is not a path relative to the chapter.
+    static func hasURLScheme(_ value: String) -> Bool {
+        value.range(of: #"^[A-Za-z][A-Za-z0-9+.\-]*:"#, options: .regularExpression) != nil
+    }
+
     /// Extracts the inner content of the <body> element.
     /// Falls back to the full content if no <body> tag is found (some EPUBs omit it).
     static func extractBody(from html: String) -> String {
@@ -497,8 +503,8 @@ enum EPUBCombiner {
             for match in regex.matches(in: html, range: nsRange) {
                 guard let hrefRange = Range(match.range(at: 1), in: html) else { continue }
                 let href = String(html[hrefRange])
-                // Skip absolute URLs (http/https/data).
-                guard !href.hasPrefix("http") && !href.hasPrefix("data:") else { continue }
+                // Skip absolute URLs (http:, data:, …).
+                guard !hasURLScheme(href) else { continue }
                 let fullPath = chapterDir + href
                 if !paths.contains(fullPath) {
                     paths.append(fullPath)
@@ -507,45 +513,58 @@ enum EPUBCombiner {
         }
     }
 
-    /// Rewrites relative `src` and `href` attribute values by prefixing them with the
-    /// chapter's directory path. Skips absolute URLs, data URIs, fragment-only refs,
-    /// and stylesheet links (handled separately).
+    /// Rewrites relative `src`, `href` and `xlink:href` attribute values by prefixing
+    /// them with the chapter's directory path, so they resolve from the extraction
+    /// root where the combined document lives.
     static func rewriteResourcePaths(in html: String, chapterDir: String) -> String {
         // If the chapter is at the extraction root, no rewriting needed.
-        guard !chapterDir.isEmpty else { return html }
-
-        // Match src="..." and href="..." attributes, capturing the attribute value.
-        let pattern = #"((?:src|href)\s*=\s*["'])([^"']+)(["'])"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
+        guard !chapterDir.isEmpty,
+            // A start tag. Quoted attribute values may contain `>`.
+            let tagRegex = try? NSRegularExpression(pattern: #"<[A-Za-z][^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*>"#),
+            // A resource attribute and its quoted value. The leading whitespace keeps
+            // `data-src` and friends out; `xlink:href` covers SVG images.
+            let attributeRegex = try? NSRegularExpression(
+                pattern: #"(\s(?:src|href|xlink:href)\s*=\s*)(["'])(.*?)\2"#,
+                options: [.caseInsensitive, .dotMatchesLineSeparators])
+        else {
             return html
         }
 
-        var result = html
-        let nsString = result as NSString
-
-        // Process matches in reverse order so replacements don't shift offsets.
-        let matches = regex.matches(in: result, range: NSRange(location: 0, length: nsString.length))
-        for match in matches.reversed() {
-            guard match.numberOfRanges == 4,
-                let prefixRange = Range(match.range(at: 1), in: result),
-                let valueRange = Range(match.range(at: 2), in: result),
-                let suffixRange = Range(match.range(at: 3), in: result)
-            else {
-                continue
+        // Only attributes inside tags are rewritten: text such as a code sample
+        // showing `<a href="index.html">` must stay as the book wrote it.
+        return replacingMatches(of: tagRegex, in: html) { tag in
+            replacingMatches(of: attributeRegex, in: tag.string) { attribute in
+                let value = attribute.group(3)
+                // Leave absolute URLs of any scheme (http:, mailto:, tel:, data:, …),
+                // absolute paths and fragment-only references alone.
+                guard !value.isEmpty, !hasURLScheme(value), !value.hasPrefix("#"), !value.hasPrefix("/") else {
+                    return attribute.string
+                }
+                let quote = attribute.group(2)
+                return attribute.group(1) + quote + chapterDir + value + quote
             }
-
-            let value = String(result[valueRange])
-
-            // Skip values that are already absolute, data URIs, or fragment-only references.
-            if value.hasPrefix("http") || value.hasPrefix("data:") || value.hasPrefix("#") || value.hasPrefix("/") {
-                continue
-            }
-
-            let rewritten = chapterDir + value
-            let replacement = String(result[prefixRange]) + rewritten + String(result[suffixRange])
-            result.replaceSubrange(match.range(at: 0).asRange(in: result)!, with: replacement)
         }
+    }
 
+    /// One regular-expression match within an NSString-backed source.
+    private struct Match {
+        let result: NSTextCheckingResult
+        let source: NSString
+        var string: String { source.substring(with: result.range) }
+        func group(_ index: Int) -> String { source.substring(with: result.range(at: index)) }
+    }
+
+    /// Rebuilds `text` with every match of `regex` replaced by `transform(match)`.
+    private static func replacingMatches(of regex: NSRegularExpression, in text: String, _ transform: (Match) -> String) -> String {
+        let source = text as NSString
+        var result = ""
+        var cursor = 0
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+            result += source.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            result += transform(Match(result: match, source: source))
+            cursor = match.range.location + match.range.length
+        }
+        result += source.substring(from: cursor)
         return result
     }
 
@@ -569,14 +588,6 @@ enum EPUBCombiner {
             .replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
-    }
-}
-
-// MARK: - NSRange → Range<String.Index> helper
-
-private extension NSRange {
-    func asRange(in string: String) -> Range<String.Index>? {
-        Range(self, in: string)
     }
 }
 

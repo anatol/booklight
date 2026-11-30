@@ -28,6 +28,35 @@ final class EPUBCombinerTests: XCTestCase {
         XCTAssertTrue(result.contains(##"href="#local""##), result)
     }
 
+    func testRewriteLeavesEveryURLSchemeAlone() {
+        let html = #"<a href="mailto:a@b.org">m</a><a href="tel:+1555">t</a><a href="HTTPS://x.org">h</a><img src="data:image/png;base64,AA=="><img src="httpdocs/a.png">"#
+        let result = EPUBCombiner.rewriteResourcePaths(in: html, chapterDir: "OEBPS/text/")
+
+        XCTAssertTrue(result.contains(#"href="mailto:a@b.org""#), result)
+        XCTAssertTrue(result.contains(#"href="tel:+1555""#), result)
+        XCTAssertTrue(result.contains(#"href="HTTPS://x.org""#), result)
+        XCTAssertTrue(result.contains(#"src="data:image/png;base64,AA==""#), result)
+        // A relative path that merely starts with "http" is still rewritten.
+        XCTAssertTrue(result.contains(#"src="OEBPS/text/httpdocs/a.png""#), result)
+    }
+
+    func testOnlyAttributesInsideTagsAreRewritten() {
+        let html = #"""
+            <p>Write href="index.html" in your link.</p><pre>&lt;img src="logo.png"&gt;</pre>
+            <img alt="a > b" src="x.png"/><img data-src="lazy.png"/>
+            <svg><image xlink:href="../img/c.jpg"/></svg><a
+              href='it"s.xhtml'>q</a>
+            """#
+        let result = EPUBCombiner.rewriteResourcePaths(in: html, chapterDir: "OEBPS/text/")
+
+        XCTAssertTrue(result.contains(#"Write href="index.html" in"#), result)
+        XCTAssertTrue(result.contains(#"&lt;img src="logo.png"&gt;"#), result)
+        XCTAssertTrue(result.contains(#"<img alt="a > b" src="OEBPS/text/x.png"/>"#), result)
+        XCTAssertTrue(result.contains(#"data-src="lazy.png""#), result)
+        XCTAssertTrue(result.contains(#"xlink:href="OEBPS/text/../img/c.jpg""#), result)
+        XCTAssertTrue(result.contains(#"href='OEBPS/text/it"s.xhtml'"#), result)
+    }
+
     func testChapterDecodingFallsBackFromUTF8() {
         XCTAssertEqual(EPUBCombiner.decodeChapter(Data("<p>déjà</p>".utf8)), "<p>déjà</p>")
 

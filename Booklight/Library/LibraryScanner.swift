@@ -18,6 +18,11 @@ struct ScannedFile: Hashable, Sendable {
 /// an actor serializes scans, so two can never race on the hash cache file.
 actor LibraryScanner {
     private let cacheFileURL: URL
+    /// The hash cache, read from disk on the first scan and then kept here.
+    /// Tracking-directory rescans happen every few seconds while reading (each
+    /// progress save changes the watched folder), and decoding the whole cache
+    /// file each time adds up for large libraries.
+    private var loadedHashCache: FileHashCache?
 
     init(cacheDirectory: URL = AppPaths.cacheDirectory) {
         self.cacheFileURL = cacheDirectory.appending(path: "hashes.json")
@@ -29,7 +34,7 @@ actor LibraryScanner {
     /// a tracking-only scan doesn't evict the local libraries' hashes.
     func scan(directories: [URL]) throws -> [ScannedFile] {
         let fileManager = FileManager.default
-        var hashCache = loadHashCache()
+        var hashCache = loadedHashCache ?? loadHashCache()
         var seenCachePaths = Set<String>()
         var files: [ScannedFile] = []
         var seenHashes = Set<String>()
@@ -54,6 +59,7 @@ actor LibraryScanner {
                 }
             }
             saveCacheIfNeeded()
+            loadedHashCache = hashCache
         }
 
         for directory in directories {

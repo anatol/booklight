@@ -74,6 +74,42 @@ final class LibraryScannerTests: XCTestCase {
         XCTAssertNotEqual(first.first?.id, second.first?.id)
     }
 
+    /// Rewrites `url` with different bytes of the same length and gives it back
+    /// its modification date, so only a cached hash still describes the old content.
+    private func swapContent(of url: URL, with text: String) throws {
+        let date = try XCTUnwrap(url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        try write(text, to: url)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path(percentEncoded: false))
+    }
+
+    func testHashCacheStaysInMemoryBetweenScans() async throws {
+        let dir = try TestSupport.makeTempDirectory()
+        let cacheDirectory = try TestSupport.makeTempDirectory()
+        let scanner = LibraryScanner(cacheDirectory: cacheDirectory)
+        let url = dir.appending(path: "b.pdf")
+        try write("aaaa", to: url)
+        let first = try await scanner.scan(directories: [dir])
+
+        try swapContent(of: url, with: "bbbb")
+        try FileManager.default.removeItem(at: cacheDirectory.appending(path: "hashes.json"))
+        let second = try await scanner.scan(directories: [dir])
+
+        XCTAssertEqual(second.first?.id, first.first?.id, "answered from memory, without the file on disk")
+    }
+
+    func testANewScannerStartsFromTheSavedCache() async throws {
+        let dir = try TestSupport.makeTempDirectory()
+        let cacheDirectory = try TestSupport.makeTempDirectory()
+        let url = dir.appending(path: "b.pdf")
+        try write("aaaa", to: url)
+        let first = try await LibraryScanner(cacheDirectory: cacheDirectory).scan(directories: [dir])
+
+        try swapContent(of: url, with: "bbbb")
+        let relaunched = try await LibraryScanner(cacheDirectory: cacheDirectory).scan(directories: [dir])
+
+        XCTAssertEqual(relaunched.first?.id, first.first?.id)
+    }
+
     func testComposeBooksPrefersTrackingCopiesAndAttachesProgress() {
         func file(_ id: String, _ path: String) -> ScannedFile {
             ScannedFile(id: id, fileURL: URL(fileURLWithPath: path), format: .pdf, fileSize: 1, modifiedAt: .distantPast)

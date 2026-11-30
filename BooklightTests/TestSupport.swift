@@ -1,6 +1,17 @@
 import Compression
 import Foundation
+import XCTest
 import zlib
+
+extension XCTestCase {
+    /// A throwaway defaults domain, removed after the test, so tests never read
+    /// or change the app's own settings.
+    func makeTemporaryDefaults() -> UserDefaults {
+        let name = "BooklightTests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }
+}
 
 /// Helpers shared by the tests: temp folders and a minimal ZIP writer.
 enum TestSupport {

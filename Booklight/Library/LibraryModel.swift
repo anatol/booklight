@@ -7,8 +7,12 @@ import Observation
 @MainActor
 @Observable
 final class LibraryModel {
+    /// The tracking directory, while it is available.
     private(set) var trackingDirectoryURL: URL?
-    private(set) var localLibraries: [URL] = []
+    /// Last known path of the tracking directory while it can't be reached
+    /// (on a drive that is unplugged, say).
+    private(set) var unavailableTrackingDirectoryPath: String?
+    private(set) var localLibraries: [LibraryFolder] = []
     private(set) var books: [Book] = []
     private(set) var isLoading = false
     /// True once the first scan has finished, so screens can tell "still
@@ -49,12 +53,18 @@ final class LibraryModel {
     private static let fallbackPollInterval: Duration = .seconds(60)
     /// Consecutive failed scans; lengthens the fallback poll interval.
     @ObservationIgnored private var consecutiveScanFailures = 0
+    /// Unavailable libraries whose notice the user dismissed; it comes back
+    /// when another library becomes unavailable.
+    private var dismissedUnavailableLibraryPaths: Set<String> = []
 
-    init() {
-        folders = FolderAccess()
-        scanner = LibraryScanner()
-        trackingDirectoryURL = folders.trackingDirectoryURL
-        localLibraries = folders.localLibraries
+    convenience init() {
+        self.init(folders: FolderAccess(), scanner: LibraryScanner())
+    }
+
+    init(folders: FolderAccess, scanner: LibraryScanner) {
+        self.folders = folders
+        self.scanner = scanner
+        syncFolderState()
         configureTrackingServices()
         if trackingDirectoryURL != nil {
             refresh(silently: false)
@@ -80,7 +90,7 @@ final class LibraryModel {
     func handlePickedTrackingDirectory(_ result: Result<URL, Error>) {
         do {
             try folders.selectTrackingDirectory(at: result.get())
-            trackingDirectoryURL = folders.trackingDirectoryURL
+            syncFolderState()
             hasLoadedOnce = false
             configureTrackingServices()
             refresh(silently: false, restart: true)
@@ -92,7 +102,7 @@ final class LibraryModel {
     func handlePickedLocalLibrary(_ result: Result<URL, Error>) {
         do {
             try folders.addLocalLibrary(at: result.get())
-            localLibraries = folders.localLibraries
+            syncFolderState()
             refresh(silently: false, restart: true)
         } catch {
             errorMessage = error.localizedDescription
@@ -101,8 +111,43 @@ final class LibraryModel {
 
     func removeLocalLibrary(at index: Int) {
         folders.removeLocalLibrary(at: index)
-        localLibraries = folders.localLibraries
+        syncFolderState()
         refresh(silently: false, restart: true)
+    }
+
+    /// A notice for local libraries that can't be reached, unless dismissed.
+    var unavailableLibrariesNotice: String? {
+        let paths = localLibraries.filter { !$0.isAvailable }.map(\.path)
+        guard !paths.isEmpty, !Set(paths).isSubset(of: dismissedUnavailableLibraryPaths) else { return nil }
+        if paths.count == 1 {
+            return "\(LibraryFolder.displayPath(paths[0])) isn’t available. Connect it to see its books."
+        }
+        return "\(paths.count) local libraries aren’t available. Connect them to see their books."
+    }
+
+    func dismissUnavailableLibrariesNotice() {
+        dismissedUnavailableLibraryPaths = Set(localLibraries.filter { !$0.isAvailable }.map(\.path))
+    }
+
+    private func syncFolderState() {
+        trackingDirectoryURL = folders.trackingDirectoryURL
+        unavailableTrackingDirectoryPath = folders.unavailableTrackingDirectoryPath
+        localLibraries = folders.localLibraries
+    }
+
+    /// Picks up folders that became available (a drive was plugged back in) or
+    /// unavailable since the last full refresh.
+    private func reconnectFolders() {
+        let previousTrackingDirectory = trackingDirectoryURL
+        guard folders.updateAvailability() else { return }
+        syncFolderState()
+        guard trackingDirectoryURL != previousTrackingDirectory else { return }
+        // A scan of the old directory can't publish its results any more.
+        refreshTask?.cancel()
+        refreshTask = nil
+        queuedRefreshScope = nil
+        hasLoadedOnce = false
+        configureTrackingServices()
     }
 
     /// Creates the progress store and shelf for the current tracking directory,
@@ -143,6 +188,9 @@ final class LibraryModel {
     /// `restart` is set (used when the folder configuration changed). A
     /// tracking-only request falls back to a full scan until one has completed.
     func refresh(silently: Bool = false, restart: Bool = false, scope: RefreshScope = .full) {
+        if scope == .full {
+            reconnectFolders()
+        }
         guard let trackingDirectoryURL, let progressStore else { return }
         if refreshTask != nil {
             guard restart else {
@@ -166,7 +214,7 @@ final class LibraryModel {
         refreshGeneration += 1
         let generation = refreshGeneration
         let layout = TrackingLayout(root: trackingDirectoryURL)
-        let localLibraries = self.localLibraries
+        let localLibraries = self.localLibraries.compactMap(\.url)
 
         refreshTask = Task { [weak self, scanner] in
             defer {
@@ -223,6 +271,14 @@ final class LibraryModel {
                 self?.consecutiveScanFailures += 1
                 self?.backgroundProblem = "Couldn’t read your library: \(error.localizedDescription)"
             }
+        }
+    }
+
+    /// Waits until no refresh is running, including ones queued while another
+    /// was in flight. Used by tests.
+    func waitForPendingRefreshes() async {
+        while let task = refreshTask {
+            await task.value
         }
     }
 

@@ -194,10 +194,12 @@ private struct LibraryContentView: View {
 
     var body: some View {
         Group {
-            if library.trackingDirectoryURL == nil {
-                emptyLibraryView
-            } else {
+            if library.trackingDirectoryURL != nil {
                 libraryView
+            } else if let path = library.unavailableTrackingDirectoryPath {
+                unavailableTrackingView(path: path)
+            } else {
+                emptyLibraryView
             }
         }
         .onChange(of: isSearching) { _, searching in
@@ -229,6 +231,28 @@ private struct LibraryContentView: View {
             .buttonStyle(.borderedProminent)
         }
         .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+    }
+
+    /// The tracking directory is configured but can't be reached right now.
+    private func unavailableTrackingView(path: String) -> some View {
+        ContentUnavailableView {
+            Label("Tracking Directory Unavailable", systemImage: "externaldrive.badge.exclamationmark")
+        } description: {
+            Text(
+                "\(LibraryFolder.displayPath(path)) can’t be reached. Reconnect the drive or network share it is on and try again, or choose another folder."
+            )
+        } actions: {
+            Button("Try Again") {
+                library.refresh(silently: false, restart: true)
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button("Choose Another Folder…") {
+                isPickingTrackingDirectory = true
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemGroupedBackground))
     }
@@ -304,9 +328,19 @@ private struct LibraryContentView: View {
                     onDismiss: { library.dismissBackgroundProblem() }
                 )
                 .transition(.move(edge: .top).combined(with: .opacity))
+            } else if let notice = library.unavailableLibrariesNotice {
+                // Otherwise a library on an unplugged drive just loses its books
+                // without a word.
+                ProblemBanner(
+                    message: notice,
+                    onRetry: { library.refresh(silently: false, restart: true) },
+                    onDismiss: { library.dismissUnavailableLibrariesNotice() }
+                )
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.2), value: library.backgroundProblem)
+        .animation(.easeInOut(duration: 0.2), value: library.unavailableLibrariesNotice)
     }
 }
 
@@ -532,15 +566,27 @@ private struct BookCard: View {
 
 /// Formats a directory path for display, replacing the home directory prefix with "~".
 private func displayPath(for url: URL) -> String {
-    var path = url.path(percentEncoded: false)
-    if path.hasSuffix("/") && path.count > 1 { path = String(path.dropLast()) }
-    let home = NSHomeDirectory()
-    if path == home {
-        return "~"
-    } else if path.hasPrefix(home + "/") {
-        return "~" + path.dropFirst(home.count)
+    LibraryFolder.displayPath(url.path(percentEncoded: false))
+}
+
+/// A folder's path in Settings, flagged when the folder can't be reached.
+private struct FolderRow: View {
+    let path: String
+    var isAvailable = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(LibraryFolder.displayPath(path))
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            if !isAvailable {
+                Label("Not available. Connect it to see its books.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
     }
-    return path
 }
 
 struct SettingsView: View {
@@ -561,9 +607,9 @@ struct SettingsView: View {
                 ) {
                     HStack {
                         if let url = library.trackingDirectoryURL {
-                            Text(displayPath(for: url))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                            FolderRow(path: url.path(percentEncoded: false))
+                        } else if let path = library.unavailableTrackingDirectoryPath {
+                            FolderRow(path: path, isAvailable: false)
                         } else {
                             Text("Not Selected")
                                 .foregroundColor(.secondary)
@@ -597,11 +643,9 @@ struct SettingsView: View {
                         "These folders are local to this computer and are not shared across machines. They are usually best for bulk collections or older books; the app scans them for books but never modifies their contents."
                     )
                 ) {
-                    ForEach(Array(library.localLibraries.enumerated()), id: \.element) { index, url in
+                    ForEach(Array(library.localLibraries.enumerated()), id: \.element.id) { index, folder in
                         HStack {
-                            Text(displayPath(for: url))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                            FolderRow(path: folder.path, isAvailable: folder.isAvailable)
 
                             Spacer()
 
@@ -613,7 +657,7 @@ struct SettingsView: View {
                                 Image(systemName: "minus.circle.fill")
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel("Remove \(displayPath(for: url))")
+                            .accessibilityLabel("Remove \(folder.displayPath)")
                         }
                         .swipeActions {
                             Button("Remove", role: .destructive) {
